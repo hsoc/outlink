@@ -5,5 +5,5 @@ export interface PreferencesPort {
 }
 export interface LocationPort {
   /** Foreground permission is requested only on an explicit user action. */
-  currentCoordinates(): Promise<{ latitude: number; longitude: number }>;
+  currentCoordinates(scope: 'approximate' | 'precise' | 'location-button'): Promise<{ latitude: number; longitude: number; accuracy: number | null }>;
 }

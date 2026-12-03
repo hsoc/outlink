@@ -3,7 +3,7 @@ const { withAndroidManifest, withInfoPlist } = require('expo/config-plugins');
 const androidPermissions = [
   ['android.permission.BLUETOOTH', 30],
   ['android.permission.BLUETOOTH_ADMIN', 30],
-  ['android.permission.ACCESS_FINE_LOCATION', 30],
+  ['android.permission.USE_LOCATION_BUTTON'],
   ['android.permission.BLUETOOTH_SCAN'],
   ['android.permission.BLUETOOTH_ADVERTISE'],
   ['android.permission.BLUETOOTH_CONNECT'],
@@ -22,6 +22,14 @@ function withAndroidBluetooth(config) {
       }
       existing.push({ $: attributes });
     }
+    const fineLocation = existing.find(entry => entry.$?.['android:name'] === 'android.permission.ACCESS_FINE_LOCATION');
+    const flags = {
+      'android:name': 'android.permission.ACCESS_FINE_LOCATION',
+      'android:usesPermissionFlags': 'onlyForLocationButton',
+    };
+    if (fineLocation) Object.assign(fineLocation.$, flags);
+    else existing.push({ $: flags });
+    if (fineLocation) delete fineLocation.$['android:maxSdkVersion'];
     manifest['uses-permission'] = existing;
     return result;
   });

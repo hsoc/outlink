@@ -12,8 +12,8 @@ supported subset, not a claim of implementing every Bitchat feature.
 Geohashes use standard longitude-first alternating coordinate bisection and
 base32 `0123456789bcdefghjkmnpqrstuvwxyz`. Manual hashes accept 1–12 characters.
 Foreground location offers precision 3–7: Region, City, District, Neighborhood,
-and Block. Presets show approximate grid widths and also derive a six-character
-Neighborhood code to fill an empty bridge area, without enabling bridging.
+and Block. Presets show approximate grid widths. Neighborhood and Block also derive a
+six-character code to fill an empty bridge area, without enabling bridging.
 Area sizes vary with latitude; labels describe grid cells, not boundaries or
 radio range. See [location selection](location-selection.md).
 

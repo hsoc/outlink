@@ -2,7 +2,7 @@
   "expo": {
     "name": "Outlink",
     "slug": "outlink",
-    "version": "1.1.17",
+    "version": "1.1.18",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "outlink",
@@ -14,7 +14,7 @@
       "supportsTablet": true
     },
     "android": {
-      "versionCode": 32,
+      "versionCode": 33,
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/android-icon-foreground.png"
@@ -113,7 +113,7 @@
       [
         "expo-build-properties",
         {
-          "android": { "buildReactNativeFromSource": true }
+          "android": { "buildReactNativeFromSource": true, "compileSdkVersion": 37, "targetSdkVersion": 37 }
         }
       ]
     ],

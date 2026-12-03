@@ -87,6 +87,10 @@ class ExpoProximityModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("ExpoProximity")
+
+    View(PreciseLocationButtonView::class) {
+      Events("onLocationPermission")
+    }
     AsyncFunction("copyTextAsync") { text: String ->
       val context = appContext.reactContext ?: throw IllegalStateException("Application unavailable")
       val clipboard = context.getSystemService(ClipboardManager::class.java) ?: throw IllegalStateException("Clipboard unavailable")

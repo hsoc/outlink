@@ -20,7 +20,7 @@ import { hexToBytes } from '@noble/hashes/utils.js';
 import { platform } from '@/platform';
 import { mobileIdentity } from '@/services/bitchat/mobile-identity';
 import { channelKey, normalizeGeoRelays } from './geohash-protocol';
-import { encodeGeohash, normalizeGeohash } from './geohash';
+import { encodeGeohash, geohashBounds, normalizeGeohash } from './geohash';
 import { GeohashSession, type GeoMessage } from './geohash-session';
 export const DEFAULT_GEO_RELAYS = ['wss://relay.damus.io/', 'wss://nos.lol/'];
 type State = { active: boolean; busy: boolean; hash: string; connected: number; present: number; participants: { name: string; identity: string }[]; messages: GeoMessage[]; privateMessages: BitchatMessage[]; privatePeers: string[]; privateThreads: (GeoThread & { blocked: boolean; migrating: boolean })[]; publicIdentity: string; rotatesAt: number; privateActive: boolean; privateConnected: number; error: boolean };
@@ -274,11 +274,26 @@ class GeohashService {
     this.session?.stop(); this.session = undefined;
     geohashStore.setState(state => ({ active: false, busy: false, connected: 0, present: 0, participants: [], messages: state.messages.map(message => message.delivery === 'sending' ? { ...message, delivery: 'failed' as const } : message) }));
   }
-  async nearby(precision: number): Promise<{ hash: string; neighborhood: string }> {
+  async nearby(precision: number, fromLocationButton = false): Promise<{ hash: string; neighborhood?: string }> {
     if (!Number.isInteger(precision) || precision < 1 || precision > 12) throw new Error('Invalid geohash precision');
-    const { latitude, longitude } = await platform.location.currentCoordinates();
-    const precise = encodeGeohash(latitude, longitude, Math.max(6, precision));
-    return { hash: precise.slice(0, precision), neighborhood: precise.slice(0, 6) };
+    const needsPreciseLocation = precision >= 6;
+    const { latitude, longitude, accuracy } = await platform.location.currentCoordinates(needsPreciseLocation ? (fromLocationButton ? 'location-button' : 'precise') : 'approximate');
+    const hash = encodeGeohash(latitude, longitude, precision);
+    if (!needsPreciseLocation) return { hash };
+
+    if (accuracy !== null && Number.isFinite(accuracy) && accuracy > 0) {
+      const latitudeMargin = accuracy / 110_000;
+      const polewardLatitude = Math.min(90, Math.abs(latitude) + latitudeMargin);
+      const longitudeMargin = accuracy / (110_000 * Math.cos(polewardLatitude * Math.PI / 180));
+      for (let length = precision; length >= 3; length--) {
+        const candidate = hash.slice(0, length);
+        const bounds = geohashBounds(candidate);
+        if (latitude - latitudeMargin <= bounds.south || latitude + latitudeMargin >= bounds.north ||
+            longitude - longitudeMargin <= bounds.west || longitude + longitudeMargin >= bounds.east) continue;
+        return length >= 6 ? { hash: candidate, neighborhood: candidate.slice(0, 6) } : { hash: candidate };
+      }
+    }
+    throw new Error('Location accuracy is insufficient. Choose a broader area or enter an area code.');
   }
 }
 export const geohashService = new GeohashService();

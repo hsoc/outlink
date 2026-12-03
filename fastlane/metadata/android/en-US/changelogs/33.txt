@@ -1,0 +1,1 @@
+On Android 17, use the system location button to find your local chat area. Broader presets use approximate location, and an uncertain fix can suggest a larger area.

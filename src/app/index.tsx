@@ -1,3 +1,4 @@
+import { requireNativeView } from 'expo';
 import { RenameNotices } from '@/components/RenameNotices';
 import { useMessageSenderLabel } from '@/hooks/use-message-sender-label';
 import { ConversationTabs } from '@/components/common/ConversationTabs';
@@ -22,7 +23,7 @@ import { areaRelays } from '@/services/geohash/relay-directory';
 import { contactsStore, contactsService, contactAvailable } from '@/services/bitchat/compatibility/contacts';
 import { workspaceStore, restoreWorkspace } from '@/services/history/workspace';
 import { useEffect, useState, useMemo, useRef, useCallback } from 'react';
-import { FlatList, ScrollView, View, Keyboard, type NativeScrollEvent, type TextInput } from 'react-native';
+import { FlatList, ScrollView, View, Keyboard, Platform, type NativeSyntheticEvent, type ViewProps, type NativeScrollEvent, type TextInput } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useTranslation } from 'react-i18next';
 import { useStore } from 'zustand';
@@ -46,6 +47,13 @@ import { QuickEraseButton } from '@/components/bitchat/QuickEraseButton';
 import { normalizeGeohash } from '@/services/geohash/geohash';
 import { ensureNickname, nicknameStore } from '@/services/preferences/nickname';
 import { radius, spacing, uiDensity, useThemeColors } from '@/theme';
+
+const PreciseLocationButton = Platform.OS === 'android' && Number(Platform.Version) >= 37
+  ? requireNativeView<ViewProps & {
+    onLocationPermission: (event: NativeSyntheticEvent<{ granted: boolean }>) => void;
+  }>('ExpoProximity', 'PreciseLocationButtonView')
+  : undefined;
+
 
 function chatSender(message: BitchatMessage | GeoMessage) {
   return 'pubkey' in message
@@ -240,11 +248,11 @@ export default function Chats() {
       finally { wipingRef.current = false; setWiping(false); }
     })();
   }, []);
-  async function selectArea(precision: number) {
+  async function selectArea(precision: number, fromLocationButton = false) {
     const request = ++areaRequest.current, intent = sessionIntent();
-    const { hash, neighborhood } = await geohashService.nearby(precision);
+    const { hash, neighborhood } = await geohashService.nearby(precision, fromLocationButton);
     if (request !== areaRequest.current || intent !== sessionIntent()) return;
-    workspaceStore.setState(state => ({ hash, precision, bridgeCell: state.bridgeCell.trim() ? state.bridgeCell : neighborhood }));
+    workspaceStore.setState(state => ({ hash, precision: hash.length, bridgeCell: state.bridgeCell.trim() ? state.bridgeCell : neighborhood ?? state.bridgeCell }));
   }
   async function join() {
     const intent = sessionIntent();
@@ -359,9 +367,14 @@ export default function Chats() {
         <AppText variant="title">{t(mode === 'mesh' ? 'bitchat.title' : 'mobile.geo')}</AppText>
         <AppText tone="muted">{t(mode === 'mesh' ? 'mobile.mesh_privacy' : 'mobile.geo_privacy')}</AppText>
         {mode === 'geo' && <>
+          {PreciseLocationButton && <View style={{ width: 240, opacity: busy ? 0.5 : 1 }} pointerEvents={busy ? 'none' : 'auto'}>
+            <PreciseLocationButton style={{ height: 52 }} onLocationPermission={({ nativeEvent }) => {
+              if (!busy && nativeEvent.granted) void operate(() => selectArea(7, true));
+            }} />
+          </View>}
           <AppText variant="caption" tone="muted">{t('mobile.area_picker_title')}</AppText>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-            {[3, 4, 5, 6, 7].map(value => <AppButton key={value} label={t('mobile.area_preset', { area: t(`mobile.precision_${value}`), size: t(`mobile.area_size_${value}`) })} fullWidth={false} variant="secondary"
+            {(PreciseLocationButton ? [3, 4, 5] : [3, 4, 5, 6, 7]).map(value => <AppButton key={value} label={t('mobile.area_preset', { area: t(`mobile.precision_${value}`), size: t(`mobile.area_size_${value}`) })} fullWidth={false} variant="secondary"
               selected={!!hash && precision === value} onPress={() => void operate(() => selectArea(value))} disabled={busy} />)}
           </View>
           <AppText variant="caption" tone="muted">{t('mobile.area_picker_hint')}</AppText>

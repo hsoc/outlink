@@ -21,7 +21,7 @@ jest.mock('@/services/mentions/mentions', () => ({ mentionService: { received: j
 jest.mock('@/platform', () => { const secrets = new Map([['outlink.mobile.identity', 'aa'.repeat(32)]]); return { platform: {
   preferences: { getItem: jest.fn(async (key: string) => key === 'mobile.nickname' ? 'Alice' : JSON.stringify({ autoAreaRelays: false, internet: false })), setItem: jest.fn(async () => {}) },
   secureStorage: { getItem: jest.fn(async (key: string) => secrets.get(key) ?? null), setItem: jest.fn(async (key: string, value: string) => { secrets.set(key, value); }), deleteItem: jest.fn(async (key: string) => { secrets.delete(key); }) },
-  location: { currentCoordinates: jest.fn(async () => ({ latitude: 57.64911, longitude: 10.40744 })) },
+  location: { currentCoordinates: jest.fn(async () => ({ latitude: 57.64911, longitude: 10.40744, accuracy: 1 })) },
   history: { load: async () => [], save: async () => {} }, records: { get: async () => null, list: async () => [] },
 } }; });
 jest.mock('../relay-refresh', () => ({ refreshAreaRelays: jest.fn(async () => {}), stopRelayRefresh: jest.fn(async () => {}) }));
@@ -129,13 +129,28 @@ it('does not publish with a stale name when reading the saved nickname fails', a
   expect(sockets.flatMap(s => (s.send as jest.Mock).mock.calls.map(([data]) => JSON.parse(data))).some(frame => frame[0] === 'EVENT' && frame[1].content === 'must not publish')).toBe(false);
 });
 
-it('derives all five preset codes and the six-character bridge neighborhood from the same location fix', async () => {
+it('requests precise location and derives a bridge neighborhood only for the smaller presets', async () => {
   const expected = ['u4p', 'u4pr', 'u4pru', 'u4pruy', 'u4pruyd'];
   for (let i = 0; i < expected.length; i++) {
     const before = jest.mocked(platform.location.currentCoordinates).mock.calls.length;
-    expect(await geohashService.nearby(i + 3)).toEqual({ hash: expected[i], neighborhood: 'u4pruy' });
+    expect(await geohashService.nearby(i + 3)).toEqual(i < 3 ? { hash: expected[i] } : { hash: expected[i], neighborhood: 'u4pruy' });
+    expect(platform.location.currentCoordinates).toHaveBeenLastCalledWith(i < 3 ? 'approximate' : 'precise');
     expect(platform.location.currentCoordinates).toHaveBeenCalledTimes(before + 1);
   }
+});
+it('uses the existing system button grant for a one-shot precise lookup', async () => {
+  await expect(geohashService.nearby(7, true)).resolves.toEqual({
+    hash: 'u4pruyd', neighborhood: 'u4pruy',
+  });
+  expect(platform.location.currentCoordinates).toHaveBeenLastCalledWith('location-button');
+});
+it('falls back to a broader cell without filling the bridge when the fix is uncertain', async () => {
+  jest.mocked(platform.location.currentCoordinates).mockResolvedValueOnce({
+    latitude: 57.64911, longitude: 10.40744, accuracy: 400,
+  });
+  const result = await geohashService.nearby(7);
+  expect(result.hash).toBe('u4pru');
+  expect(result.neighborhood).toBeUndefined();
 });
 it('rejects a denied location lookup instead of inventing a bridge suffix', async () => {
   jest.mocked(platform.location.currentCoordinates).mockRejectedValueOnce(new Error('Location denied'));
