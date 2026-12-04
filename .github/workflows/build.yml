@@ -16,7 +16,7 @@ on:
         default: false
   push:
     branches: [master]
-    paths: ['app.json', '.github/workflows/build.yml']
+    paths: ['app.json', '.github/workflows/build.yml', 'patches/@react-native+gradle-plugin+0.86.3.patch']
 permissions:
   contents: read
 concurrency:

@@ -308,6 +308,9 @@ export default function Chats() {
   }
   // Disconnected peers are marked lastSeen=0 by BitchatSession; avoid a clock read during render.
   const onlinePeerCount = mesh.peers.filter(p => p.lastSeen > 0).length;
+  const nearbyRadarCount = mesh.active
+    ? mesh.peers.filter(peer => peer.direct && peer.lastSeen > 0 && !contactsService.get(peer.id)?.blocked).length
+    : 0;
   const hasMeshPeers = onlinePeerCount > 0;
   const groupAction = mode === 'mesh' && /^\/group(?:\s|$)/i.test(draft.trim());
   const canSendPublicMesh = groupAction && mesh.active || hasMeshPeers || (workspace.bridge && !workspace.nearbyOnly);
@@ -353,6 +356,21 @@ export default function Chats() {
     </View> : <KeyboardAvoidingView behavior="padding" style={{ flex: 1, paddingTop: top, paddingHorizontal: spacing.lg, gap: spacing.sm, minHeight: 0 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: spacing.sm }}>
         {(['mesh', 'geo'] as const).map(value => <View key={value} style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.xs }}>
+          {value === 'mesh' && <View
+            accessible
+            accessibilityLabel={`Bluetooth · ${mesh.active ? nearbyRadarCount ? t('mobile.mesh_connected', { count: nearbyRadarCount }) : t('mobile.mesh_searching') : t('mobile.disconnected')}`}
+            style={{ width: 32, height: 32, alignItems: 'center', justifyContent: 'center' }}>
+            <Radar size={32} color={c.textMuted} />
+            {Array.from({ length: Math.min(nearbyRadarCount, 12) }, (_, index) => {
+              const angle = index * Math.PI * (3 - Math.sqrt(5));
+              const radius = 9 * Math.sqrt((index + 1) / 12);
+              return <View key={index} style={{
+                position: 'absolute', left: 14 + radius * Math.cos(angle),
+                top: 14 + radius * Math.sin(angle), width: 4, height: 4,
+                borderRadius: 2, backgroundColor: c.text,
+              }} />;
+            })}
+          </View>}
           <AppButton unread={value === 'mesh' ? meshDot : geoDot} accessibilityHint={value === 'mesh' ? meshDot ? t('mobile.unread_activity') : undefined : geoDot ? t('mobile.unread_activity') : undefined} label={t(`mobile.${value}`)} variant="secondary"
             fullWidth={false} selected={mode === value} disabled={busy} onPress={() => { setMode(value); setLocationInfo(false); setActionError(null); }} />
           {value === 'geo' && mode === 'geo' && <AppButton label={t('mobile.info')} accessibilityLabel={t('mobile.location_info')} variant="text" fullWidth={false} size="sm" onPress={() => { Keyboard.dismiss(); setLocationInfo(true); }} />}
@@ -363,7 +381,7 @@ export default function Chats() {
         {connectionAction}
       </View> : conversationTabs}
       {(mode === 'geo' && editingArea) || (!active && !isComposing) ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing.lg, paddingBottom: spacing.lg }}>
-        <Radar size={uiDensity.iconButtonSize} color={c.textMuted} />
+        {mode === 'geo' && <Radar size={uiDensity.iconButtonSize} color={c.textMuted} />}
         <AppText variant="title">{t(mode === 'mesh' ? 'bitchat.title' : 'mobile.geo')}</AppText>
         <AppText tone="muted">{t(mode === 'mesh' ? 'mobile.mesh_privacy' : 'mobile.geo_privacy')}</AppText>
         {mode === 'geo' && <>
