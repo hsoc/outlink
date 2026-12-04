@@ -130,10 +130,10 @@ it('does not publish with a stale name when reading the saved nickname fails', a
 });
 
 it('requests precise location and derives a bridge neighborhood only for the smaller presets', async () => {
-  const expected = ['u4p', 'u4pr', 'u4pru', 'u4pruy', 'u4pruyd'];
+  const expected = ['u4', 'u4p', 'u4pr', 'u4pru', 'u4pruy', 'u4pruyd'];
   for (let i = 0; i < expected.length; i++) {
     const before = jest.mocked(platform.location.currentCoordinates).mock.calls.length;
-    expect(await geohashService.nearby(i + 3)).toEqual(i < 3 ? { hash: expected[i] } : { hash: expected[i], neighborhood: 'u4pruy' });
+    expect(await geohashService.nearby(i + 2)).toEqual(i < 4 ? { hash: expected[i] } : { hash: expected[i], neighborhood: 'u4pruy' });
     expect(platform.location.currentCoordinates).toHaveBeenLastCalledWith(i < 3 ? 'approximate' : 'precise');
     expect(platform.location.currentCoordinates).toHaveBeenCalledTimes(before + 1);
   }

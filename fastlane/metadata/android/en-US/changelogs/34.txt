@@ -1,0 +1,1 @@
+Updated Location channel area presets and removed the duplicate Nearby radar.

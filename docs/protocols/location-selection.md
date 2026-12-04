@@ -4,7 +4,8 @@ Tap a preset to request foreground location and immediately fill its geohash:
 
 | Preset | Characters | Approximate grid width |
 | --- | --- | --- |
-| Region | 3 | 156 km |
+| Region | 2 | 1250 km |
+| Province | 3 | 156 km |
 | City | 4 | 39 km |
 | District | 5 | 4.9 km |
 | Neighborhood | 6 | 1.2 km |
@@ -16,12 +17,11 @@ Geohash cells can be rectangular: for example a six-character cell is roughly
 1.2 km wide by 0.61 km high at the equator. See the
 [OpenSearch geohash dimensions](https://docs.opensearch.org/latest/aggregations/bucket/geohash-grid/#geohash-precision).
 
-On Android, Region, City, and District request approximate location.
-On Android 17 and later, **Use precise location** appears above the area
-presets. It tries Block first and uses Neighborhood or a broader area when
-the reported accuracy requires it. On earlier versions, the Neighborhood and
-Block presets request precise location directly. A Neighborhood or Block
-result also provides a six-character Neighborhood code. That code fills an empty bridge-area
+On Android, Region, Province, and City request approximate location.
+District, Neighborhood, and Block request precise location. On Android 17
+and later, each of those presets has its own system location button under
+the area picker heading. A Neighborhood or Block result also provides a
+six-character Neighborhood code. That code fills an empty bridge-area
 field. Existing bridge codes are kept. Clear the bridge field and select
 Neighborhood or Block again to fill it for a new location.
 If the reported accuracy overlaps the requested cell’s boundary, the picker

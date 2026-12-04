@@ -276,7 +276,7 @@ class GeohashService {
   }
   async nearby(precision: number, fromLocationButton = false): Promise<{ hash: string; neighborhood?: string }> {
     if (!Number.isInteger(precision) || precision < 1 || precision > 12) throw new Error('Invalid geohash precision');
-    const needsPreciseLocation = precision >= 6;
+    const needsPreciseLocation = precision >= 5;
     const { latitude, longitude, accuracy } = await platform.location.currentCoordinates(needsPreciseLocation ? (fromLocationButton ? 'location-button' : 'precise') : 'approximate');
     const hash = encodeGeohash(latitude, longitude, precision);
     if (!needsPreciseLocation) return { hash };
@@ -285,7 +285,7 @@ class GeohashService {
       const latitudeMargin = accuracy / 110_000;
       const polewardLatitude = Math.min(90, Math.abs(latitude) + latitudeMargin);
       const longitudeMargin = accuracy / (110_000 * Math.cos(polewardLatitude * Math.PI / 180));
-      for (let length = precision; length >= 3; length--) {
+      for (let length = precision; length >= 2; length--) {
         const candidate = hash.slice(0, length);
         const bounds = geohashBounds(candidate);
         if (latitude - latitudeMargin <= bounds.south || latitude + latitudeMargin >= bounds.north ||

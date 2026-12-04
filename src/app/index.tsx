@@ -385,15 +385,22 @@ export default function Chats() {
         <AppText variant="title">{t(mode === 'mesh' ? 'bitchat.title' : 'mobile.geo')}</AppText>
         <AppText tone="muted">{t(mode === 'mesh' ? 'mobile.mesh_privacy' : 'mobile.geo_privacy')}</AppText>
         {mode === 'geo' && <>
-          {PreciseLocationButton && <View style={{ width: 240, opacity: busy ? 0.5 : 1 }} pointerEvents={busy ? 'none' : 'auto'}>
-            <PreciseLocationButton style={{ height: 52 }} onLocationPermission={({ nativeEvent }) => {
-              if (!busy && nativeEvent.granted) void operate(() => selectArea(7, true));
-            }} />
-          </View>}
           <AppText variant="caption" tone="muted">{t('mobile.area_picker_title')}</AppText>
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm }}>
-            {(PreciseLocationButton ? [3, 4, 5] : [3, 4, 5, 6, 7]).map(value => <AppButton key={value} label={t('mobile.area_preset', { area: t(`mobile.precision_${value}`), size: t(`mobile.area_size_${value}`) })} fullWidth={false} variant="secondary"
-              selected={!!hash && precision === value} onPress={() => void operate(() => selectArea(value))} disabled={busy} />)}
+            {[2, 3, 4, 5, 6, 7].map(value => {
+              const label = t('mobile.area_preset', { area: t(`mobile.precision_${value}`), size: t(`mobile.area_size_${value}`) });
+              const selected = !!hash && precision === value;
+              if (PreciseLocationButton && value >= 5) {
+                return <View key={value} style={{ width: 240, opacity: busy ? 0.5 : 1 }} pointerEvents={busy ? 'none' : 'auto'}>
+                  <AppText variant="caption" accessibilityState={{ selected }}>{label}</AppText>
+                  <PreciseLocationButton style={{ height: 52 }} onLocationPermission={({ nativeEvent }) => {
+                    if (!busy && nativeEvent.granted) void operate(() => selectArea(value, true));
+                  }} />
+                </View>;
+              }
+              return <AppButton key={value} label={label} fullWidth={false} variant="secondary"
+                selected={selected} onPress={() => void operate(() => selectArea(value))} disabled={busy} />;
+            })}
           </View>
           <AppText variant="caption" tone="muted">{t('mobile.area_picker_hint')}</AppText>
           <AppInput label={t('mobile.geohash')} value={hash} onChangeText={setHash} autoCapitalize="none" autoCorrect={false} maxLength={13}
@@ -490,7 +497,7 @@ export default function Chats() {
             {item.outgoing && <AppText variant="caption" tone="muted" align="end">{t(mode === 'geo' && item.delivery === 'sent' ? 'mobile.relay_accepted' : `bitchat.${item.delivery}`)}</AppText>}
           </View>; }}
           ListEmptyComponent={<View style={{ gap: spacing.md, paddingVertical: spacing.lg }}>
-            <Radar size={uiDensity.iconButtonSize} color={c.textMuted} /><AppText variant="subtitle">{t('bitchat.empty')}</AppText>
+            <AppText variant="subtitle">{t('bitchat.empty')}</AppText>
             <AppText tone="muted">{t(mode === 'geo' ? 'mobile.geo_empty_hint' : 'bitchat.empty_hint')}</AppText>
           </View>} />
         {mode === 'mesh' && !recipient && workspace.bridge && <AppButton label={t('mobile.nearby_only')} variant="secondary" selected={workspace.nearbyOnly} disabled={busy} onPress={() => workspaceStore.setState({ nearbyOnly: !workspace.nearbyOnly })} />}
