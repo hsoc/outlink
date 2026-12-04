@@ -15,7 +15,7 @@ diff --git a/node_modules/expo-modules-core/expo-module-gradle-plugin/build.grad
  dependencies {
    implementation(gradleApi())
 -  compileOnly("com.android.tools.build:gradle:8.5.0")
-+  compileOnly("com.android.tools.build:gradle:9.0.1")
++  compileOnly("com.android.tools.build:gradle:9.1.0")
    implementation("com.facebook.react:react-native-gradle-plugin")
    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
    implementation("io.github.lukmccall.pika:pika-gradle:0.3.2")
