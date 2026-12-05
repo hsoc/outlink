@@ -356,7 +356,10 @@ class BitchatService {
   }
   async refreshNetwork() {
     const epoch = ++this.networkEpoch, session = this.session, previous = this.network;
-    previous?.stop(); await previous?.idle(); this.network = undefined; this.bridgeIdentity = '';
+    previous?.stop();
+    await previous?.idle();
+    if (epoch !== this.networkEpoch || session !== this.session) return;
+    this.network = undefined; this.bridgeIdentity = '';
     bitchatSessionStore.setState({ bridgeRelays: 0 });
     if (!session || !this.identity || !this.connection) return;
     await historyOperation(async () => {});

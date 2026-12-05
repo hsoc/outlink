@@ -19,14 +19,24 @@ export function NetworkSettings({ disabled, onBusyChange }: { disabled: boolean;
     if (busy) return;
     setBusy(true); onBusyChange(true); setFailed(false);
     const before = workspaceStore.getState();
+    let relaysChanged = false, networkChanged = false;
     try {
       const next = { autoAreaRelays: change.autoAreaRelays ?? before.autoAreaRelays, gateway: change.gateway ?? before.gateway, bridge: change.bridge ?? before.bridge, bridgeCell: (cell ?? before.bridgeCell).trim().toLowerCase(), hash: (hash ?? before.hash).trim().toLowerCase().replace(/^#/, ''), relays: normalizeGeoRelays((relays ?? before.relays).split(/\s+/).filter(Boolean)).join('\n') };
       if (next.bridge && (!validHash(next.bridgeCell) || next.bridgeCell.length !== 6) || next.hash && !validHash(next.hash)) throw new Error('Invalid area code');
-      workspaceStore.setState(next); await geohashService.configureRelays(next.autoAreaRelays, next.relays.split(/\s+/).filter(Boolean)); await bitchatService.refreshNetwork(); setCell(undefined); setHash(undefined); setRelays(undefined);
+      relaysChanged = next.autoAreaRelays !== before.autoAreaRelays || next.relays !== before.relays;
+      networkChanged = next.gateway !== before.gateway || next.bridge !== before.bridge ||
+        ((next.gateway || next.bridge) && relaysChanged) ||
+        (next.gateway && next.hash !== before.hash) ||
+        (next.bridge && next.bridgeCell !== before.bridgeCell);
+      workspaceStore.setState({ ...next, precision: next.hash === before.hash ? before.precision : 0 });
+      if (relaysChanged) await geohashService.configureRelays(next.autoAreaRelays, next.relays.split(/\s+/).filter(Boolean));
+      if (networkChanged) await bitchatService.refreshNetwork();
+      setCell(undefined); setHash(undefined); setRelays(undefined);
     } catch {
-      workspaceStore.setState({ autoAreaRelays: before.autoAreaRelays, gateway: before.gateway, bridge: before.bridge, bridgeCell: before.bridgeCell, hash: before.hash, relays: before.relays });
-      await geohashService.configureRelays(before.autoAreaRelays, before.relays.split(/\s+/).filter(Boolean)).catch(() => {});
-      await bitchatService.refreshNetwork().catch(() => {}); setFailed(true);
+      workspaceStore.setState({ autoAreaRelays: before.autoAreaRelays, gateway: before.gateway, bridge: before.bridge, bridgeCell: before.bridgeCell, hash: before.hash, precision: before.precision, relays: before.relays });
+      if (relaysChanged) await geohashService.configureRelays(before.autoAreaRelays, before.relays.split(/\s+/).filter(Boolean)).catch(() => {});
+      if (networkChanged) await bitchatService.refreshNetwork().catch(() => {});
+      setFailed(true);
     } finally { setBusy(false); onBusyChange(false); }
   }
   return <View style={{ gap: spacing.md }}>

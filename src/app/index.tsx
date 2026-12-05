@@ -140,6 +140,7 @@ export default function Chats() {
   const [wiping, setWiping] = useState(false), [wipeStatus, setWipeStatus] = useState<'done' | 'failed' | null>(null);
   const wipingRef = useRef(false);
   const areaRequest = useRef(0);
+  const [areaFeedback, setAreaFeedback] = useState<{ hash: string; message: string }>();
   useEffect(() => () => { ++areaRequest.current; }, []);
   let validArea = false;
   try { normalizeGeohash(hash); validArea = true; } catch { /* Keep custom input editable until valid. */ }
@@ -250,9 +251,21 @@ export default function Chats() {
   }, []);
   async function selectArea(precision: number, fromLocationButton = false) {
     const request = ++areaRequest.current, intent = sessionIntent();
-    const { hash, neighborhood } = await geohashService.nearby(precision, fromLocationButton);
-    if (request !== areaRequest.current || intent !== sessionIntent()) return;
-    workspaceStore.setState(state => ({ hash, precision: hash.length, bridgeCell: state.bridgeCell.trim() ? state.bridgeCell : neighborhood ?? state.bridgeCell }));
+    const previousHash = workspaceStore.getState().hash;
+    setAreaFeedback(undefined);
+    try {
+      const { hash, neighborhood } = await geohashService.nearby(precision, fromLocationButton);
+      if (request !== areaRequest.current || intent !== sessionIntent()) return;
+      workspaceStore.setState(state => ({ hash, precision: hash.length, bridgeCell: state.bridgeCell.trim() ? state.bridgeCell : neighborhood ?? state.bridgeCell }));
+      const message = hash.length < precision
+        ? t('mobile.area_location_broader', { area: t(`mobile.precision_${hash.length}`) })
+        : t('mobile.area_location_updated', { hash });
+      setAreaFeedback({ hash, message });
+    } catch {
+      if (request === areaRequest.current && intent === sessionIntent()) {
+        setAreaFeedback({ hash: previousHash, message: t('mobile.area_location_failed') });
+      }
+    }
   }
   async function join() {
     const intent = sessionIntent();
@@ -373,15 +386,15 @@ export default function Chats() {
           </View>}
           <AppButton unread={value === 'mesh' ? meshDot : geoDot} accessibilityHint={value === 'mesh' ? meshDot ? t('mobile.unread_activity') : undefined : geoDot ? t('mobile.unread_activity') : undefined} label={t(`mobile.${value}`)} variant="secondary"
             fullWidth={false} selected={mode === value} disabled={busy} onPress={() => { setMode(value); setLocationInfo(false); setActionError(null); }} />
-          {value === 'geo' && mode === 'geo' && <AppButton label={t('mobile.info')} accessibilityLabel={t('mobile.location_info')} variant="text" fullWidth={false} size="sm" onPress={() => { Keyboard.dismiss(); setLocationInfo(true); }} />}
         </View>)}
+        <AppButton label={t('mobile.location_notes')} variant="text" fullWidth={false}
+          disabled={busy} onPress={() => router.push('/location-notes')} />
       </View>
       {mode === 'geo' && showingConversation ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: spacing.sm }}>
         <View style={{ flex: 1 }}>{conversationTabs}</View>
         {connectionAction}
       </View> : conversationTabs}
       {(mode === 'geo' && editingArea) || (!active && !isComposing) ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: spacing.lg, paddingBottom: spacing.lg }}>
-        {mode === 'geo' && <Radar size={uiDensity.iconButtonSize} color={c.textMuted} />}
         <AppText variant="title">{t(mode === 'mesh' ? 'bitchat.title' : 'mobile.geo')}</AppText>
         <AppText tone="muted">{t(mode === 'mesh' ? 'mobile.mesh_privacy' : 'mobile.geo_privacy')}</AppText>
         {mode === 'geo' && <>
@@ -391,10 +404,17 @@ export default function Chats() {
               const label = t('mobile.area_preset', { area: t(`mobile.precision_${value}`), size: t(`mobile.area_size_${value}`) });
               const selected = !!hash && precision === value;
               if (PreciseLocationButton && value >= 5) {
-                return <View key={value} style={{ width: 240, opacity: busy ? 0.5 : 1 }} pointerEvents={busy ? 'none' : 'auto'}>
-                  <AppText variant="caption" accessibilityState={{ selected }}>{label}</AppText>
-                  <PreciseLocationButton style={{ height: 52 }} onLocationPermission={({ nativeEvent }) => {
-                    if (!busy && nativeEvent.granted) void operate(() => selectArea(value, true));
+                return <View key={value} pointerEvents={busy ? 'none' : 'auto'} style={{
+                  flexDirection: 'row', alignItems: 'center', maxWidth: '100%',
+                  gap: spacing.xs, paddingLeft: spacing.sm, borderRadius: 12, borderWidth: 1,
+                  backgroundColor: c.surfaceElevated, borderColor: selected ? c.accent : c.border,
+                  opacity: busy ? 0.5 : 1,
+                }}>
+                  <AppText variant="caption" style={{ flexShrink: 1 }} accessibilityState={{ selected }}>{label}</AppText>
+                  <PreciseLocationButton accessibilityLabel={label} style={{ width: 52, height: 52 }} onLocationPermission={({ nativeEvent }) => {
+                    if (busy) return;
+                    if (nativeEvent.granted) void operate(() => selectArea(value, true));
+                    else setAreaFeedback({ hash, message: t('mobile.area_location_failed') });
                   }} />
                 </View>;
               }
@@ -403,7 +423,8 @@ export default function Chats() {
             })}
           </View>
           <AppText variant="caption" tone="muted">{t('mobile.area_picker_hint')}</AppText>
-          <AppInput label={t('mobile.geohash')} value={hash} onChangeText={setHash} autoCapitalize="none" autoCorrect={false} maxLength={13}
+          {areaFeedback?.hash === hash && <AppText variant="caption" accessibilityLiveRegion="polite">{areaFeedback.message}</AppText>}
+          <AppInput label={t('mobile.geohash')} value={hash} onChangeText={value => { setAreaFeedback(undefined); setHash(value); }} autoCapitalize="none" autoCorrect={false} maxLength={13}
             editable={!busy} error={hash.trim() && !validArea ? t('mobile.invalid_area') : undefined} returnKeyType="go"
             onSubmitEditing={() => { if (!busy && validArea && name.trim() && bytes(name.trim()).length <= 64) void operate(join, 'join'); }} />
           {workspace.autoAreaRelays ? <AppText variant="caption" tone="muted" selectable>{t('mobile.automatic_area_hint')}{'\n'}{(() => { try { return areaRelays(hash).join('\n'); } catch { return ''; } })()}</AppText> : <AppInput label={t('mobile.relays')} value={relays} onChangeText={setRelays} multiline autoCapitalize="none" autoCorrect={false} maxLength={1536} />}
@@ -511,6 +532,12 @@ export default function Chats() {
         : <ConversationErrorNotice mode={mode} actionError={actionError} onDismissAction={() => setActionError(null)} />}
       {wipeStatus === 'done' && <AppText variant="caption" tone="muted" accessibilityLiveRegion="polite">{t('mobile.wipe_done')}</AppText>}
     </KeyboardAvoidingView>}
-    <ScreenHeader back={false} left={<View><QuickEraseButton onErase={quickErase} busy={wiping} /></View>} right={<AppButton label={t('mobile.settings')} variant="text" disabled={wiping} onPress={() => router.push('/settings')} />} />
+    <ScreenHeader back={false} left={<View><QuickEraseButton onErase={quickErase} busy={wiping} /></View>} right={<View style={{ flexDirection: 'row', alignItems: 'center' }}>
+      <AppButton label={t('mobile.info')} variant="text" fullWidth={false} disabled={wiping} onPress={() => {
+        Keyboard.dismiss();
+        setLocationInfo(true);
+      }} />
+      <AppButton label={t('mobile.settings')} variant="text" fullWidth={false} disabled={wiping} onPress={() => router.push('/settings')} />
+    </View>} />
   </AppScreen>;
 }

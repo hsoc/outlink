@@ -15,7 +15,7 @@ class PreciseLocationButtonView(context: Context, appContext: AppContext) : Expo
     val button = LocationButton(context).apply {
       id = View.generateViewId()
       parentActivity = appContext.currentActivity
-      setTextType(LocationButton.TEXT_TYPE_USE_PRECISE_LOCATION)
+      setTextType(LocationButton.TEXT_TYPE_NONE)
       setOnPermissionResultListener { granted ->
         onLocationPermission(mapOf("granted" to granted))
       }

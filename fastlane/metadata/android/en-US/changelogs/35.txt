@@ -1,0 +1,1 @@
+Added public Location Notes, improved location selection feedback, and updated Info and the area picker.
