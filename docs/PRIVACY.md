@@ -134,6 +134,23 @@ separate opt-in preference and Android channel from public mentions. Full erasur
 attempts to clear both notification categories. In-app unread sender shortcuts
 work without notification permission; they show names only inside the app.
 
+The optional Wear OS companion is disabled by default and enabled in phone
+Settings. It mirrors selected conversation metadata and alerts to a paired watch
+through Google Play services (the Wearable Data Layer); this is not an Outlink
+server and does not add FCM, remote push registration, or a network transport to
+the watch. Metadata snapshots contain labels, route state, unread counts and
+timestamps. Alert events contain the sender label and a bounded preview unless
+the content contains a Cashu token or attachment marker, which are replaced with
+a placeholder; transport keys, Cashu tokens, attachment bytes and contact lists
+never leave the phone. The watch keeps settings, the bridge id and reply drafts in
+local preferences, keeps snapshot/thread content only in memory, and drops it
+after the six-hour message lifetime or 24 hours without phone data. Disabling
+the bridge retires its id and deletes mirrored items; identity erasure also
+clears the watch's mirror. While the bridge is active, phone alerts are marked
+local-only so Android does not forward a second copy to the watch. Reply text
+leaves the watch only as a validated command to the paired phone, which performs
+the actual send.
+
 Long-press Copy message intentionally places exact text on the OS clipboard,
 outside app encryption; text pasted elsewhere and clipboard copies are not erased
 by app identity erasure. iOS copies are local-only. Blocked identity IDs and display

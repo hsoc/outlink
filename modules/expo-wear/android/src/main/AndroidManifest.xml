@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <application>
+    <service
+      android:name="io.github.hsoc.outlink.wear.WearListenerService"
+      android:exported="true">
+      <intent-filter>
+        <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+        <data android:scheme="wear" android:host="*" android:pathPrefix="/outlink" />
+      </intent-filter>
+    </service>
+  </application>
+</manifest>

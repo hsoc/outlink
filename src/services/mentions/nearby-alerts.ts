@@ -1,5 +1,6 @@
 import type { MentionNotificationsPort } from '@/platform/ports/mention-notifications';
 import { blockedUsers } from '@/services/moderation/blocked-users';
+import { watchAlerts } from '@/services/watch/alerts';
 import { conversationActivity } from './conversation-activity';
 import type { GroupMessage } from '@/services/bitchat/compatibility/group-runtime';
 import { sha256 } from '@noble/hashes/sha2.js';
@@ -32,7 +33,8 @@ export const nearbyAlerts = {
     const epoch = sessionIntent(), version = revision; ++queued;
     pending = pending.catch(() => {}).then(async () => {
       if (!await this.active() || epoch !== sessionIntent() || version !== revision || conversationActivity.viewing(scope) || blockedUsers.has('mesh:' + message.sender.slice(0, 16))) return;
-      await this.show({ id, title: 'Outlink', body: english.mobile.nearby_message_alert, channelName: english.mobile.nearby_notifications, kind: 'nearby' }, () => epoch === sessionIntent() && version === revision && !conversationActivity.viewing(scope));
+      await this.show({ id, title: 'Outlink', body: english.mobile.nearby_message_alert, channelName: english.mobile.nearby_notifications, kind: 'nearby', localOnly: watchAlerts.mirroring() }, () => epoch === sessionIntent() && version === revision && !conversationActivity.viewing(scope));
+      watchAlerts.received({ kind: 'group', transport: 'mesh', group: message.group }, message.id, message.senderLabel ?? message.name, message.content, message.timestamp, 'private');
     }).catch(() => {}).finally(() => { --queued; });
   },
   async idle() { await pending; },

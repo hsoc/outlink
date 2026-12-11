@@ -24,14 +24,15 @@ export const mentionNotificationsAdapter: MentionNotificationsPort = {
     await ensureChannel(channelName, channelFor(kind));
     return (await requestPermissionsAsync({ ios: { allowAlert: true, allowSound: true, allowBadge: false } })).granted;
   },
-  async show({ id, title, body, channelName, kind }, shouldShow) {
+  async show({ id, title, body, channelName, kind, localOnly }, shouldShow) {
     if (!(await getPermissionsAsync()).granted) return;
     const selectedChannel = channelFor(kind);
     await ensureChannel(channelName, selectedChannel);
     if (shouldShow && !shouldShow()) return;
+    const marker = kind === 'nearby' ? { outlinkNearbyMessage: true } : kind === 'private' ? { outlinkPrivateMessage: true } : { outlinkMention: true };
     await scheduleNotificationAsync({ identifier: id, content: {
       title, body,
-      sound: 'default', data: kind === 'nearby' ? { outlinkNearbyMessage: true } : kind === 'private' ? { outlinkPrivateMessage: true } : { outlinkMention: true },
+      sound: 'default', data: localOnly ? { ...marker, outlinkLocalOnly: true } : marker,
     }, trigger: Platform.OS === 'android' ? { channelId: selectedChannel } : null });
   },
   async clear(kind) {

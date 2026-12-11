@@ -4,6 +4,7 @@ import { configurePrivateInternet } from '@/services/preferences/internet-privat
 import { blockedUsers, blockedUsersStore } from '@/services/moderation/blocked-users';
 import { privateMessageAlerts } from '@/services/mentions/private-messages';
 import { mentionService } from '@/services/mentions/mentions';
+import { watchBridge } from '@/services/watch/bridge';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import { NetworkSettings } from '@/components/bitchat/NetworkSettings';
@@ -33,6 +34,7 @@ export default function Settings() {
   const [privateAlertsReady, setPrivateAlertsReady] = useState(false);
   const [privateAlerts, setPrivateAlerts] = useState(false), [privateAlertBusy, setPrivateAlertBusy] = useState(false), [privateAlertError, setPrivateAlertError] = useState(false);
   const [allNearby, setAllNearby] = useState(false), [nearbyReady, setNearbyReady] = useState(false), [nearbyBusy, setNearbyBusy] = useState(false), [nearbyError, setNearbyError] = useState(false);
+  const [watchEnabled, setWatchEnabled] = useState(false), [watchReady, setWatchReady] = useState(false), [watchBusy, setWatchBusy] = useState(false), [watchError, setWatchError] = useState(false);
   const [backgroundBusy, setBackgroundBusy] = useState(false);
   const blocks = useStore(blockedUsersStore, s => s.users);
   const blockRows = useMemo(() => [...new Map(blocks.map(entry => [entry.group ?? entry.key, entry])).values()], [blocks]);
@@ -53,6 +55,7 @@ export default function Settings() {
     void blockedUsers.restore().catch(() => { if (alive) setFailed(true); });
     void privateMessageAlerts.enabled().then(enabled => { if (alive) { setPrivateAlerts(enabled); setPrivateAlertsReady(true); } }).catch(() => { if (alive) setPrivateAlertError(true); });
     void mentionService.enabled().then(enabled => { if (alive) setMentions(enabled); }).catch(() => { if (alive) setMentionError(true); });
+    void watchBridge.enabled().then(enabled => { if (alive) { setWatchEnabled(enabled && platform.watch.supported()); setWatchReady(true); } }).catch(() => { if (alive) setWatchError(true); });
     return () => { alive = false; };
   }, [setFailed]));
   useEffect(() => { void restoreWorkspace().catch(() => setFailed(true)); }, []);
@@ -130,6 +133,19 @@ export default function Settings() {
         })()} />
       <AppText variant="caption" tone="muted">{t(platform.backgroundConnectivity.supported() ? 'mobile.background_hint' : 'mobile.background_unavailable')}</AppText>
       {workspace.backgroundError && <AppText variant="caption" tone="danger">{t('mobile.background_failed')}</AppText>}
+    </View>
+    <View style={{ gap: spacing.sm }}>
+      <AppText variant="subtitle">{t('mobile.watch_companion')}</AppText>
+      <Switch accessibilityLabel={t('mobile.watch_companion')}
+        accessibilityHint={t(platform.watch.supported() ? 'mobile.watch_companion_hint' : 'mobile.watch_unavailable')}
+        value={watchEnabled} disabled={!watchReady || !platform.watch.supported() || watchBusy || clearing || networkBusy}
+        trackColor={{ false: colors.surfaceMuted, true: colors.accent }} onValueChange={enabled => void (async () => {
+          setWatchBusy(true); setWatchError(false);
+          try { if (await watchBridge.configure(enabled)) setWatchEnabled(enabled); else setWatchError(true); }
+          catch { setWatchError(true); } finally { setWatchBusy(false); }
+        })()} />
+      <AppText variant="caption" tone="muted">{t(platform.watch.supported() ? 'mobile.watch_companion_hint' : 'mobile.watch_unavailable')}</AppText>
+      {watchError && <AppText variant="caption" tone="danger">{t('mobile.failed')}</AppText>}
     </View>
     <View style={{ gap: spacing.sm }}>
       <AppText variant="subtitle">{t('mobile.nearby_notifications')}</AppText>

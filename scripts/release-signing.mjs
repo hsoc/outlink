@@ -26,20 +26,40 @@ function run(command, args, env) {
   if (result.status !== 0) throw new Error(`${command} failed (exit ${result.status}).`);
 }
 
-function withAndroidKeystore(env, action) {
+function decodeAndroidKeystore(env) {
   const encoded = env.ANDROID_KEYSTORE_BASE64.replace(/\s/g, '');
   const keystore = Buffer.from(encoded, 'base64');
   if (!keystore.length || keystore.toString('base64') !== encoded) {
     throw new Error('ANDROID_KEYSTORE_BASE64 must contain a valid Base64-encoded keystore.');
   }
+  return keystore;
+}
+
+/** Write the upload keystore into an existing private directory; caller removes it. */
+export function writeAndroidKeystore(directory, env = process.env) {
+  const keyPath = join(directory, 'release.keystore');
+  writeFileSync(keyPath, decodeAndroidKeystore(env), { mode: 0o600 });
+  return keyPath;
+}
+
+function withAndroidKeystore(env, action) {
   const temporary = mkdtempSync(join(tmpdir(), 'outlink-signing-'));
   try {
-    const keyPath = join(temporary, 'release.keystore');
-    writeFileSync(keyPath, keystore, { mode: 0o600 });
-    action(keyPath);
+    action(writeAndroidKeystore(temporary, env));
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
+}
+
+function apksigner(env = process.env) {
+  const sdk = env.ANDROID_HOME || env.ANDROID_SDK_ROOT;
+  if (!env.APKSIGNER && !sdk) throw new Error('Set ANDROID_HOME or APKSIGNER.');
+  return env.APKSIGNER || join(sdk, 'build-tools', '36.0.0', 'apksigner');
+}
+
+/** Verify an already-signed APK, including its certificate chain. */
+export function verifyAndroidApk(path, env = process.env) {
+  run(apksigner(env), ['verify', '--verbose', '--print-certs', path], env);
 }
 
 export function androidSigningArguments(keyPath, output, input, env = process.env) {
@@ -56,9 +76,6 @@ export function signAndroid(input, output, env = process.env) {
   if (!input || !output || resolve(input) === resolve(output)) {
     throw new Error('Provide distinct input and output APK paths.');
   }
-  const sdk = env.ANDROID_HOME || env.ANDROID_SDK_ROOT;
-  if (!env.APKSIGNER && !sdk) throw new Error('Set ANDROID_HOME or APKSIGNER.');
-  const apksigner = env.APKSIGNER || join(sdk, 'build-tools', '36.0.0', 'apksigner');
   mkdirSync(dirname(resolve(output)), { recursive: true });
   try {
     if (mode === 'testing') {
@@ -67,10 +84,10 @@ export function signAndroid(input, output, env = process.env) {
     } else {
       withAndroidKeystore(env, (keyPath) => {
         // Min SDK 24 supports v2; preserving alignment makes that signature transplantable by F-Droid.
-        run(apksigner, androidSigningArguments(keyPath, output, input, env), env);
+        run(apksigner(env), androidSigningArguments(keyPath, output, input, env), env);
       });
     }
-    run(apksigner, ['verify', '--verbose', '--print-certs', output], env);
+    verifyAndroidApk(output, env);
   } catch (error) {
     rmSync(output, { force: true });
     throw error;

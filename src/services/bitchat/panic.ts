@@ -8,6 +8,7 @@ import { blockedUsers } from '@/services/moderation/blocked-users';
 import { resetNickname } from '@/services/preferences/nickname';
 import { privateMessageAlerts } from '@/services/mentions/private-messages';
 import { mentionService } from '@/services/mentions/mentions';
+import { watchBridge } from '@/services/watch/bridge';
 import { invalidateSessionIntent } from '@/services/history/lifecycle';
 import { bitchatService, bitchatSessionStore } from './bitchat.service';
 import { platform } from '@/platform';
@@ -38,6 +39,8 @@ export function panicWipe(): Promise<void> {
     await privateMessageAlerts.clear().catch(() => {});
     await mentionService.clear().catch(() => {});
     await nearbyAlerts.clear().catch(() => {});
+    // Retire the watch mirror before local erasure deletes the bridge id.
+    await watchBridge.wipe().catch(() => {});
     await historyOperation(async () => {
       await platform.wipeLocalData();
       await resetMobileIdentity();

@@ -1,5 +1,6 @@
 import { conversationActivity, conversationScope } from './conversation-activity';
 import { nearbyAlerts } from './nearby-alerts';
+import { watchAlerts } from '@/services/watch/alerts';
 import { blockedUsers } from '@/services/moderation/blocked-users';
 import { nicknameMentionLabels } from '@/lib/nicknames';
 import english from '@/i18n/en.json';
@@ -11,7 +12,7 @@ import { ensureNickname } from '@/services/preferences/nickname';
 import { historyOperation } from '@/services/history/history';
 import { sessionIntent } from '@/services/history/lifecycle';
 export const MENTION_PREFERENCE = 'mobile.mentionNotifications';
-type Message = { id: string; content: string; timestamp: number; outgoing: boolean; recipient?: string; peer?: string; pubkey?: string; bridge?: { pubkey: string } };
+type Message = { id: string; content: string; timestamp: number; outgoing: boolean; recipient?: string; peer?: string; pubkey?: string; name?: string; senderLabel?: string; bridge?: { pubkey: string } };
 let revision = 0, queued = 0, pending: Promise<void> = Promise.resolve(), lastAlert = -Infinity;
 const seen = new Set<string>();
 let copy = { channelName: english.mobile.mention_notifications, meshBody: english.mobile.mention_alert_mesh, geoBody: english.mobile.mention_alert_geo };
@@ -47,7 +48,8 @@ export const mentionService = {
       const blockedKey = mode === 'geo' ? 'nostr:' + message.pubkey : message.bridge ? 'nostr:' + message.bridge.pubkey : 'mesh:' + message.peer;
       if (blockedUsers.has(blockedKey)) return;
       const show = allNearby ? nearbyAlerts.show.bind(nearbyAlerts) : platform.mentionNotifications.show.bind(platform.mentionNotifications);
-      await show({ id, title: 'Outlink', body: allNearby ? english.mobile.nearby_message_alert : mode === 'mesh' ? copy.meshBody : copy.geoBody, channelName: allNearby ? english.mobile.nearby_notifications : copy.channelName, ...(allNearby ? { kind: 'nearby' as const } : {}) }, () => epoch === sessionIntent() && version === revision && (!allNearby || nearbyVersion === nearbyAlerts.revision()) && !conversationActivity.viewing(conversation)); lastAlert = Date.now();
+      await show({ id, title: 'Outlink', body: allNearby ? english.mobile.nearby_message_alert : mode === 'mesh' ? copy.meshBody : copy.geoBody, channelName: allNearby ? english.mobile.nearby_notifications : copy.channelName, ...(allNearby ? { kind: 'nearby' as const } : {}), localOnly: watchAlerts.mirroring() }, () => epoch === sessionIntent() && version === revision && (!allNearby || nearbyVersion === nearbyAlerts.revision()) && !conversationActivity.viewing(conversation)); lastAlert = Date.now();
+      watchAlerts.received(mode === 'mesh' ? { kind: 'public', transport: 'mesh' } : { kind: 'public', transport: 'geo', area: scope }, message.id, message.senderLabel ?? message.name ?? '', message.content, message.timestamp, 'public');
     }).catch(() => { /* Notification failure must not reject or discard chat messages. */ }).finally(() => { --queued; });
   },
   async clear() {

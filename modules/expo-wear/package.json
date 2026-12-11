@@ -1,0 +1,8 @@
+{
+  "name": "expo-wear",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "Wear OS Data Layer bridge for the Outlink watch companion",
+  "main": "src/index.ts",
+  "private": true
+}

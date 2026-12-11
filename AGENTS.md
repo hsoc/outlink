@@ -138,3 +138,17 @@ alerts require a background app and running native connectivity service, use the
 own cleanup category, and never include Cashu payloads or private previews. Wipe
 must invalidate/drain every alert pipeline; public/group dots are bounded transient
 arrival state, while DM unread status remains persisted and view-scoped.
+
+# Wear OS companion
+
+Read [`docs/protocols/wear-bridge.md`](docs/protocols/wear-bridge.md) before
+changing the watch bridge. The watch is a UI mirror, never a transport: the phone
+keeps BLE, Noise, Nostr, group crypto, history and keys, while the watch lists
+bounded conversations, shows alerts, reads threads and sends short replies.
+Keep public channels read-only, pass every outbound body through watch redaction
+(no Cashu tokens, attachment bytes or key material), keep the bridge off until
+the Settings switch enables it, and retire `bridgeId` plus delete Data Layer
+state on disable and wipe. Mirror phone alerts locally so the watch never buzzes
+twice. Keep the watch version namespace
+(`360_000_000 + major*10_000 + minor*100 + patch`) disjoint from the phone
+counter and keep the wear checks in `check:mobile`.

@@ -13,6 +13,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import { AppScreen } from '@/components/common/AppScreen';
 import { resumePendingWipe } from '@/services/bitchat/panic';
+import { watchBridge } from '@/services/watch/bridge';
 import { AppButton } from '@/components/common/AppButton';
 import { AppText } from '@/components/common/AppText';
 import { SystemColorSchemeProvider } from '@/theme';
@@ -39,6 +40,7 @@ export default function Layout() {
     privateCopy(); i18n.on('languageChanged', privateCopy);
     mentionCopy(); i18n.on('languageChanged', mentionCopy);
     void useThemeStore.getState().load().finally(() => { if (alive) setReady(true); });
+    void watchBridge.start().catch(() => {});
     const lifecycle = createSessionLifecycle(bitchatService, geohashService, {
       enabled: () => workspaceStore.getState().keepBackground === true && platform.backgroundConnectivity.supported(),
       start: (mesh, internet) => platform.backgroundConnectivity.start(i18n.t('mobile.background_notification_title'), i18n.t('mobile.background_notification_body'), i18n.t('mobile.background_stop'), mesh, internet),

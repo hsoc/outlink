@@ -1,9 +1,10 @@
 # Mobile architecture
 
-Outlink ships Android and iOS applications only. There is no desktop runtime,
-account bootstrap, wallet balance/deposit runtime, old Nearby session, or configured remote push service.
-Local mention alerts use the Expo notification SDK through a platform port; remote
-registration and notification background modes remain disabled.
+Outlink ships Android and iOS applications, plus an optional Wear OS companion
+that mirrors the phone UI. There is no desktop runtime, account bootstrap,
+wallet balance/deposit runtime, old Nearby session, or configured remote push
+service. Local mention alerts use the Expo notification SDK through a platform
+port; remote registration and notification background modes remain disabled.
 
 `src/app/` owns chat, contacts, private groups, settings, bundled license notices, native-link
 handling, and the root layout. They reuse the original shared controls and theme.
@@ -101,6 +102,20 @@ plain-text messages. New-message callbacks feed a bounded notification service;
 history hydration does not. The notification port isolates OS permission and
 local scheduling from protocol code. Wipe invalidates/drains alert work and
 attempts to clear mention, private-message and background Nearby notifications before deleting local data.
+
+The optional Wear OS companion is a UI mirror, never a transport. Services emit
+metadata snapshots, redacted alerts and live events into `src/services/watch/`;
+`src/platform/ports/watch.ts` and the auto-linked `modules/expo-wear` module
+carry them over the Play services Data Layer. Incoming watch commands are
+validated against the current bridge id, conversation scope, rate limits and
+reply bounds, then reuse the same send path as the phone composer. Public
+channels stay read-only. The watch never receives transport identities, keys,
+Cashu tokens or attachment bytes, and it keeps no message database: thread pages
+expire with the six-hour retention window and snapshots are replaced on each
+sync. Disabling the bridge or erasing the identity retires the bridge id and
+deletes the mirrored DataItems so an offline watch clears on reconnect. The
+committed `wear/` Compose project is a separate Play track with its own app
+bundle and version namespace; see [the wear bridge protocol](protocols/wear-bridge.md).
 
 [Private Bluetooth groups](protocols/private-groups.md) reuse the BLE bearer,
 Noise control sessions, authenticated protected storage and opaque gossip cache.

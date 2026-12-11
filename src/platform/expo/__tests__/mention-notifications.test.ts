@@ -35,6 +35,13 @@ it('uses immediate local delivery on iOS', async () => {
   expect(scheduleNotificationAsync).toHaveBeenCalledWith(expect.objectContaining({ trigger: null }));
   expect(setNotificationChannelAsync).not.toHaveBeenCalled();
 });
+it('marks mirrored alerts local-only so Android does not forward them to the watch', async () => {
+  await mentionNotificationsAdapter.show({ ...alert, kind: 'private', localOnly: true });
+  expect(scheduleNotificationAsync).toHaveBeenCalledWith(expect.objectContaining({ content: expect.objectContaining({ data: { outlinkPrivateMessage: true, outlinkLocalOnly: true } }) }));
+  jest.mocked(getPresentedNotificationsAsync).mockResolvedValueOnce([{ request: { identifier: 'dm', content: { data: { outlinkPrivateMessage: true, outlinkLocalOnly: true } } } }] as never);
+  await mentionNotificationsAdapter.clear('private');
+  expect(dismissNotificationAsync).toHaveBeenCalledWith('dm');
+});
 it('clears only mention notifications and preserves the connectivity notification', async () => {
   jest.mocked(getAllScheduledNotificationsAsync).mockResolvedValueOnce([{ identifier: 'pending', content: { data: { outlinkMention: true } } }, { identifier: 'other', content: { data: {} } }] as never);
   jest.mocked(getPresentedNotificationsAsync).mockResolvedValueOnce([{ request: { identifier: 'mention', content: { data: { outlinkMention: true } } } }, { request: { identifier: 'connectivity', content: { data: {} } } }] as never);

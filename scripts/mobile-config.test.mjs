@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 const read=async p=>JSON.parse(await readFile(p,'utf8'));
-test('only Android and iOS applications and the Bitchat native module ship', async()=>{
+test('only Android and iOS applications and the native modules ship', async()=>{
   const app=(await read('app.json')).expo, pkg=await read('package.json');
   assert.deepEqual(app.platforms,['ios','android']);assert.equal(pkg.workspaces,undefined);
   assert.equal(app.android.package,'io.github.hsoc.outlink');assert.equal(app.ios.bundleIdentifier,'io.github.hsoc.outlink');
   assert.equal(app.ios.entitlements?.['aps-environment'],undefined);
   for(const dep of ['electron','electron-builder','@getalby/sdk'])assert.equal(pkg.dependencies[dep],undefined);
-  assert.deepEqual((await readdir('modules')).sort(),['expo-proximity']);
+  assert.deepEqual((await readdir('modules')).sort(),['expo-proximity','expo-wear']);
+  assert.deepEqual((await read('modules/expo-wear/expo-module.config.json')).platforms,['android']);
   assert.deepEqual((await readdir('src/app')).sort(),['+native-intent.tsx','_layout.tsx','contacts.tsx','groups.tsx','index.tsx','licenses.tsx','location-notes.tsx','payments.tsx','settings.tsx']);
 });
 test('both native modes still advertise the standard Bitchat BLE service', async()=>{

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Outlink</string>
+    <string name="channel_alerts">Outlink messages</string>
+    <string name="channel_alerts_description">Sender and message previews for the paired Outlink phone.</string>
+    <string name="reply_label">Reply</string>
+    <string name="notification_group">Outlink</string>
+    <string name="notification_reply_failed">Reply failed: %1$s</string>
+    <string name="notification_phone_inactive">Open Outlink on your phone to reply.</string>
+    <string name="notification_private">Private</string>
+    <string name="notification_public">Public channel</string>
+</resources>

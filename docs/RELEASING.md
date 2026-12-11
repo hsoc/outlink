@@ -3,9 +3,10 @@
 Run the **Build Mobile Apps** workflow from the Actions tab. Android defaults to
 on; iOS is optional. There are no desktop build targets or desktop credentials.
 Both use the existing Outlink production application ID `io.github.hsoc.outlink`.
-Development builds use `.dev`. The public app version is `1.1.17`. Android version code and iOS
-build number are 32; keep increasing these counters even when changing the
-public version scheme.
+Development builds use `.dev`. The public app version is `1.1.20`. Android version code and iOS
+build number are 35/32; keep increasing these counters even when changing the
+public version scheme. The optional Wear OS companion ships from the same
+workflow and application ID on its own Play track.
 
 ## Android
 
@@ -64,6 +65,32 @@ independent conversation drafts, paged history, explicit local-history deletion,
 and installation over an existing Outlink
 build. Bundle export and protocol unit tests do not establish radio-level or
 signed binary interoperability.
+
+## Wear OS companion
+
+The wear build uses the same Android upload key and the same four `ANDROID_*`
+secrets. `npm run wear:build` syncs `wear/version.properties` from the phone's
+`app.json` version, builds `Outlink-wear.apk` and, when signing credentials are
+present, `Outlink-wear.aab`. The workflow uploads them as **wear-apk** and
+**wear-aab**. Without credentials it builds a debug-signed testing APK and skips
+the bundle.
+
+Wear version codes live in a separate namespace so both form factors can share
+one Play listing:
+`360_000_000 + major*10_000 + minor*100 + patch` (each component at most 99).
+After bumping the app version, run `npm run wear:version` and commit the updated
+`wear/version.properties`; `npm run check:mobile` fails when it drifts, or when
+the watch code ever collides with the phone's `versionCode`. Use the **Wear OS**
+release track in Play Console for the watch AAB and the phone track for
+`Outlink-android.aab`; they roll out independently. Keep the watch's
+`standalone=false` metadata and non-standalone description accurate.
+
+Wear builds require JDK 17 and Android SDK 37/build-tools 36, like the phone
+build. The watch Gradle project is independent of `expo prebuild`, so it has its
+own wrapper and version catalog; update it deliberately when the React Native
+toolchain moves. Automated Wear checks compile Kotlin unit tests but cannot prove
+watch/phone connectivity, notification duplication, or Play review acceptance;
+validate those on a physical watch before promoting the track.
 
 The runner/Xcode pairing follows the [runner image inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md) and [Expo SDK requirements](https://docs.expo.dev/versions/v57.0.0/).
 
