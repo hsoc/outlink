@@ -17,6 +17,8 @@ import { displayNickname, nicknameCollisions, nicknameKey, nicknameMentionLabels
 import { unreadPrivateMessages, unreadLocationMessages } from '@/lib/unread-messages';
 import { platform } from '@/platform';
 import { groupCommand } from '@/services/bitchat/compatibility/group-commands';
+import { sendToConversation } from '@/services/chat/send';
+import type { WatchConversation } from '@/services/watch/types';
 import { sessionIntent } from '@/services/history/lifecycle';
 import { isChatAtLatest } from '@/lib/chat-scroll';
 import { areaRelays } from '@/services/geohash/relay-directory';
@@ -307,16 +309,18 @@ export default function Chats() {
     });
   }
   async function send() {
-    if (/^(?:cashu:)?cashu[AB]|^OLC1:/.test(draft.trim())) throw new Error('Use Cashu transfers for tokens');
     followLatest(true);
     const command = mode === 'mesh' ? groupCommand(draft) : null;
     if (command) {
       if (command.action === 'create') { const id = await bitchatService.createGroup(command.argument); router.push({ pathname: '/groups', params: { id } }); }
       else if (command.action === 'list') router.push('/groups');
       else throw new Error('Select a private group for this command');
-    } else if (mode === 'mesh') await bitchatService.send(draft, recipient, workspace.nearbyOnly);
-    else if (geoRecipient) await geohashService.sendPrivate(geoRecipient, draft);
-    else await geohashService.send(draft);
+    } else {
+      const conversation: WatchConversation = mode === 'mesh'
+        ? recipient ? { kind: 'dm', transport: 'mesh', peer: recipient } : { kind: 'public', transport: 'mesh' }
+        : geoRecipient ? { kind: 'dm', transport: 'geo', area: geo.hash, peer: geoRecipient } : { kind: 'public', transport: 'geo', area: geo.hash };
+      await sendToConversation(conversation, draft);
+    }
     workspaceStore.setState(state => state.drafts[draftKey] === draft ? { drafts: { ...state.drafts, [draftKey]: '' }, ...(mode === 'mesh' && !recipient ? { nearbyOnly: false } : {}) } : state);
   }
   // Disconnected peers are marked lastSeen=0 by BitchatSession; avoid a clock read during render.

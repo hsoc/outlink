@@ -10,6 +10,8 @@ import type { DeviceCryptoPort } from './device-crypto';
 import type { LocalizationPort } from './localization';
 import type { ProximityTransportPort } from './proximity-transport';
 import type { SecureStoragePort } from './secure-storage';
+import type { WatchPort } from './watch';
+export type { WatchPort, WatchCommandEvent } from './watch';
 export type { PreferencesPort, LocationPort } from './mobile';
 export type { AppStatePort, AppStateStatus } from './app-state';
 export type { ProximityTransportPort, ProximityTransportSubscription } from './proximity-transport';
@@ -28,4 +30,5 @@ export interface PlatformAdapters {
   preferences: PreferencesPort; location: LocationPort; appState: AppStatePort;
   deviceCrypto: DeviceCryptoPort; localization: LocalizationPort;
   proximityTransport: ProximityTransportPort; secureStorage: SecureStoragePort;
+  watch: WatchPort;
 }

@@ -1,5 +1,7 @@
 import { conversationActivity, conversationScope } from './conversation-activity';
 import { nearbyAlerts } from './nearby-alerts';
+import { watchAlerts } from '@/services/watch/alerts';
+import type { WatchConversation } from '@/services/watch/types';
 import { blockedUsers } from '@/services/moderation/blocked-users';
 import english from '@/i18n/en.json';
 import { platform } from '@/platform';
@@ -41,7 +43,11 @@ export const privateMessageAlerts = {
       if (epoch !== sessionIntent() || version !== revision || conversationActivity.viewing(conversation)) return;
       if (blockedUsers.has((mode === 'geo' ? 'nostr:' : 'mesh:') + message.peer)) return;
       const show = allNearby ? nearbyAlerts.show.bind(nearbyAlerts) : platform.mentionNotifications.show.bind(platform.mentionNotifications);
-      await show({ id, title: 'Outlink', body: mode === 'geo' ? copy.geoBody : copy.body, channelName: allNearby ? english.mobile.nearby_notifications : copy.channelName, kind: allNearby ? 'nearby' : 'private' }, () => epoch === sessionIntent() && version === revision && (!allNearby || nearbyVersion === nearbyAlerts.revision()) && !conversationActivity.viewing(conversation));
+      await show({ id, title: 'Outlink', body: mode === 'geo' ? copy.geoBody : copy.body, channelName: allNearby ? english.mobile.nearby_notifications : copy.channelName, kind: allNearby ? 'nearby' : 'private', localOnly: watchAlerts.mirroring() }, () => epoch === sessionIntent() && version === revision && (!allNearby || nearbyVersion === nearbyAlerts.revision()) && !conversationActivity.viewing(conversation));
+      const watchConversation: WatchConversation = mode === 'geo'
+        ? { kind: 'dm', transport: 'geo', area: scope, peer: message.channelThread ?? message.peer }
+        : { kind: 'dm', transport: 'mesh', peer: message.peer };
+      watchAlerts.received(watchConversation, message.id, message.senderLabel ?? message.name, message.content, message.timestamp, 'private');
       lastAlert = Date.now();
     }).catch(() => { /* Native alert failures must not interrupt private delivery. */ }).finally(() => { --queued; });
   },

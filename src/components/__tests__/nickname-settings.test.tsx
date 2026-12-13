@@ -19,7 +19,8 @@ jest.mock('@/services/geohash/geohash.service', () => ({ geohashService: { renam
 jest.mock('@/services/bitchat/panic', () => ({ panicWipe: jest.fn() }));
 jest.mock('@/services/history/history', () => ({ clearHistory: jest.fn() }));
 jest.mock('@/services/history/workspace', () => ({ workspaceStore: jest.requireActual('zustand/vanilla').createStore(() => ({ ready: true })), restoreWorkspace: jest.fn(async () => {}) }));
-jest.mock('@/platform', () => ({ platform: { backgroundConnectivity: { supported: () => false } } }));
+jest.mock('@/services/watch/bridge', () => ({ watchBridge: { enabled: jest.fn(async () => false), configure: jest.fn(async () => true) } }));
+jest.mock('@/platform', () => ({ platform: { backgroundConnectivity: { supported: () => false }, watch: { supported: () => false } } }));
 jest.mock('@/stores/theme.store', () => ({ useThemeStore: (select: (value: unknown) => unknown) => select({ preference: 'system', accent: 'blue' }) }));
 jest.mock('@/theme', () => ({ spacing: { lg: 16, sm: 8 }, ACCENT_KEYS: [], useThemeColors: () => ({}) }));
 jest.mock('@/components/common/AppScreen', () => ({ AppScreen: 'AppScreen' }));

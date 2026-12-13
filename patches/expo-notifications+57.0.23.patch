@@ -1,0 +1,16 @@
+diff --git a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/ExpoNotificationBuilder.kt b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/ExpoNotificationBuilder.kt
+--- a/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/ExpoNotificationBuilder.kt
++++ b/node_modules/expo-notifications/android/src/main/java/expo/modules/notifications/notifications/presentation/builders/ExpoNotificationBuilder.kt
+@@ -97,6 +97,12 @@
+ 
+     val content = notificationContent
+ 
++    // Outlink: when the Wear companion mirrors this alert itself, keep Android
++    // from bridging the phone notification to the watch as well.
++    if (content.body?.optBoolean("outlinkLocalOnly") == true) {
++      builder.setLocalOnly(true)
++    }
++
+     builder.setAutoCancel(content.isAutoDismiss)
+     builder.setOngoing(content.isSticky)
+ 

@@ -1,13 +1,20 @@
 /** @jest-environment node */
 import { createTripleTap } from '@/lib/triple-tap';
 import { panicWipe, resumePendingWipe } from '../panic';
+import { watchBridge } from '@/services/watch/bridge';
 import { platform } from '@/platform';
 import { bitchatService, bitchatSessionStore } from '../bitchat.service';
 import { geohashService } from '@/services/geohash/geohash.service';
 import { workspaceStore } from '@/services/history/workspace';
 import { contactsStore } from '../compatibility/contacts';
 import { resetMobileIdentity } from '../mobile-identity';
-jest.mock('@/platform', () => ({ platform: { backgroundConnectivity: { stop: jest.fn(async () => {}) }, wipeLocalData: jest.fn(async () => {}), secureStorage: { getItem: jest.fn(async () => null), setItem: jest.fn(async () => {}), deleteItem: jest.fn(async () => {}) }, mentionNotifications: { clear: jest.fn(async () => {}) } } }));
+jest.mock('@/platform', () => ({ platform: {
+  backgroundConnectivity: { stop: jest.fn(async () => {}) }, wipeLocalData: jest.fn(async () => {}),
+  secureStorage: { getItem: jest.fn(async () => null), setItem: jest.fn(async () => {}), deleteItem: jest.fn(async () => {}) },
+  mentionNotifications: { clear: jest.fn(async () => {}) },
+  watch: { supported: () => true, clear: jest.fn(async () => {}), wipe: jest.fn(async () => {}), publish: jest.fn(async () => {}), send: jest.fn(async () => {}), respond: jest.fn(async () => {}), available: jest.fn(async () => false), onCommand: () => () => {}, onAvailability: () => () => {} },
+} }));
+jest.mock('@/services/watch/bridge', () => ({ watchBridge: { wipe: jest.fn(async () => {}) } }));
 jest.mock('../bitchat.service', () => {
   const { createStore } = jest.requireActual('zustand/vanilla');
   return { bitchatSessionStore: createStore(() => ({ busy: false, error: false })), bitchatService: { stop: jest.fn(async () => {}), resetLocalState: jest.fn() } };
@@ -27,7 +34,9 @@ it('coalesces confirmed wipe operations and stops transports before deleting key
   const first = panicWipe(), second = panicWipe(); expect(first).toBe(second); await first;
   expect(bitchatService.stop).toHaveBeenCalledTimes(1); expect(geohashService.stop).toHaveBeenCalledTimes(1);
   expect(platform.wipeLocalData).toHaveBeenCalledTimes(1); expect(resetMobileIdentity).toHaveBeenCalledTimes(1);
+  expect(watchBridge.wipe).toHaveBeenCalledTimes(1);
   expect(jest.mocked(bitchatService.stop).mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(platform.wipeLocalData).mock.invocationCallOrder[0]);
+  expect(jest.mocked(watchBridge.wipe).mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(platform.wipeLocalData).mock.invocationCallOrder[0]);
   expect(jest.mocked(platform.wipeLocalData).mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(bitchatService.resetLocalState).mock.invocationCallOrder[0]);
   expect(workspaceStore.getState()).toMatchObject({ ready: true, internet: false, drafts: {}, mode: 'mesh', hash: '' });
   expect(contactsStore.getState()).toMatchObject({ contacts: [], ready: false });

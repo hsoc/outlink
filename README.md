@@ -1,6 +1,7 @@
 # Outlink
 
-An MIT-licensed Bitchat-compatible messenger for **Android and iOS**. No accounts,
+An MIT-licensed Bitchat-compatible messenger for **Android and iOS**, with an
+optional **Wear OS** companion. No accounts,
 phone numbers, wallet accounts, or username registration.
 
 - **Nearby:** Bluetooth mesh public chat, Noise-encrypted private messages, and
@@ -11,6 +12,11 @@ phone numbers, wallet accounts, or username registration.
 - **Cashu transfers:** send tokens prepared in an external Cashu wallet through
   Nearby encrypted DMs. Received tokens remain unverified until redeemed in that
   wallet. Both phones need Outlink support. See [instructions and limits](docs/protocols/cashu-transfers.md).
+- **Wear OS companion (optional):** mirror conversations, alerts and short
+  replies to a paired watch through Google Play services. The phone keeps
+  Bluetooth, Nostr, keys and storage; the watch is a UI remote and public
+  channels stay read-only. Disabled until enabled in phone Settings. See
+  [wear bridge](docs/protocols/wear-bridge.md).
 - **Location channels:** public Bitchat geohash chat and presence over Nostr.
   Enter an area code manually, or choose an approximate area using optional
   foreground location access. Region, City, District, Neighborhood, and Block
@@ -92,11 +98,12 @@ npm run export:mobile
 A native development build is required for Bluetooth; Expo Go cannot provide
 the project-owned BLE module. Use `npm run android:dev` or `npm run ios:dev`
 and `npm start`. Production IDs remain `io.github.hsoc.outlink` on both platforms;
-development uses `.dev`.
+development uses `.dev`. The watch project builds separately with
+`npm run wear:build` (JDK 17 and Android SDK required).
 
 [GitHub Actions](https://github.com/hsoc/outlink/actions/workflows/build.yml)
-provides Android APK builds and optional signed iOS IPA builds. See
-[release setup](docs/RELEASING.md) for signing secrets.
+provides Android APK builds, the optional Wear OS APK/AAB, and optional signed
+iOS IPA builds. See [release setup](docs/RELEASING.md) for signing secrets.
 
 ## Implementation and limits
 
@@ -105,6 +112,9 @@ cryptographic libraries and the retained mobile BLE adapter; no upstream Bitchat
 application source was copied. Protocol vectors and simulated radios are tested.
 Real-device Bluetooth interoperability, background transitions, location prompts,
 and signed distribution builds still require physical Android/iOS validation.
+The Wear OS companion mirrors the phone; it has no Bluetooth, Noise, Nostr, relay
+or Cashu implementation of its own, and phone/watch connectivity also requires
+physical-device validation.
 
 This mobile redesign does not migrate the retired Nostr account/chat database.
 Old on-device data is not intentionally deleted. Back up any existing keys and

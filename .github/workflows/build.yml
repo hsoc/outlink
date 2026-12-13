@@ -16,7 +16,7 @@ on:
         default: false
   push:
     branches: [master]
-    paths: ['app.json', '.github/workflows/build.yml', 'patches/**', 'scripts/mobile-config.test.mjs']
+    paths: ['app.json', '.github/workflows/build.yml', 'patches/**', 'scripts/mobile-config.test.mjs', 'src/services/watch/**', 'src/services/chat/**', 'src/platform/ports/watch.ts', 'src/platform/expo/watch.ts']
 permissions:
   contents: read
 concurrency:
