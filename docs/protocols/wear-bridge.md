@@ -251,10 +251,14 @@ Never sent to the watch:
   while the phone is unreachable.
 - Thread bodies: memory only. Cleared on process death, thread close, six-hour
   expiry, wipe and bridge-id change.
-- Drafts and the local alert toggle: `DataStore`; no identities.
+- Drafts and the local alert toggle: `DataStore`; no identities. A failed-reply
+  draft is content: it is cleared on wipe, disable, six-hour expiry and the
+  24-hour silence purge, and is rechecked on process restart.
 - On `wipe`: delete the snapshot, thread cache, drafts and notifications; retire
   the current `bridgeId`; accept nothing until a payload with a different
   `bridgeId` arrives.
+- Keep a bounded set of retired ids (16) so late snapshots or events from any
+  earlier enable/disable cycle cannot be adopted as a new session.
 - Drop snapshot entries after `expiresAt`; drop threads older than six hours;
   purge all cached content after 24 hours without a phone payload.
 - The watch never marks phone messages read, never creates a wire packet and

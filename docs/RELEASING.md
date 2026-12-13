@@ -5,8 +5,8 @@ on; iOS is optional. There are no desktop build targets or desktop credentials.
 Both use the existing Outlink production application ID `io.github.hsoc.outlink`.
 Development builds use `.dev`. The public app version is `1.1.20`. Android version code and iOS
 build number are 35/32; keep increasing these counters even when changing the
-public version scheme. The optional Wear OS companion ships from the same
-workflow and application ID on its own Play track.
+public version scheme. The optional Wear OS companion builds from its own
+workflow and application ID on its own Play track; it does not gate phone releases.
 
 ## Android
 
@@ -53,7 +53,9 @@ App Store export method and use the corresponding distribution profile. No App
 Store or TestFlight upload is automated. No Apple credentials are supplied by
 this repository.
 
-Locally, `npm run android:apk` uses an installed Android SDK/JDK. On macOS,
+Locally, `npm run android:apk` uses an installed Android SDK/JDK. On Linux, the
+Expo SDK 57 source build of React Native/Hermes also needs the ICU development
+headers (`libicu-dev`) and CMake/NDK from the Android SDK. On macOS,
 `APPLE_TEAM_ID=YOURTEAMID npm run ios:prebuild` creates the workspace; open it in
 Xcode for device development or configure the signing script for export.
 
@@ -70,10 +72,12 @@ signed binary interoperability.
 
 The wear build uses the same Android upload key and the same four `ANDROID_*`
 secrets. `npm run wear:build` syncs `wear/version.properties` from the phone's
-`app.json` version, builds `Outlink-wear.apk` and, when signing credentials are
-present, `Outlink-wear.aab`. The workflow uploads them as **wear-apk** and
-**wear-aab**. Without credentials it builds a debug-signed testing APK and skips
-the bundle.
+`app.json` version, runs the watch JVM tests, builds the minified
+`Outlink-wear.apk` and, when signing credentials are present, `Outlink-wear.aab`.
+The dedicated **Build Wear OS companion** workflow uploads them as **wear-apk**
+and **wear-aab**; the phone release workflow does not depend on it. Without
+credentials the automatic build produces a debug-signed testing APK and skips
+the bundle. Pull requests build both form factors without any signing secrets.
 
 Wear version codes live in a separate namespace so both form factors can share
 one Play listing:
@@ -85,12 +89,18 @@ release track in Play Console for the watch AAB and the phone track for
 `Outlink-android.aab`; they roll out independently. Keep the watch's
 `standalone=false` metadata and non-standalone description accurate.
 
+The watch adds no new data category: mirror metadata crosses the Data Layer
+through Google Play services, and the watch stores no keys, tokens or attachment
+bytes. Recheck the shared package's Play Data safety answers and privacy policy
+before promoting the Wear track.
+
 Wear builds require JDK 17 and Android SDK 37/build-tools 36, like the phone
 build. The watch Gradle project is independent of `expo prebuild`, so it has its
 own wrapper and version catalog; update it deliberately when the React Native
-toolchain moves. Automated Wear checks compile Kotlin unit tests but cannot prove
-watch/phone connectivity, notification duplication, or Play review acceptance;
-validate those on a physical watch before promoting the track.
+toolchain moves. Automated Wear checks run the Kotlin unit tests and compile the
+R8/minified release APK, but cannot prove watch/phone connectivity, notification
+duplication, or Play review acceptance; validate those on a physical watch
+before promoting the track.
 
 The runner/Xcode pairing follows the [runner image inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-Readme.md) and [Expo SDK requirements](https://docs.expo.dev/versions/v57.0.0/).
 
