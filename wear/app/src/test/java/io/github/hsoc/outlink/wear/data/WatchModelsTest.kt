@@ -1,6 +1,8 @@
 package io.github.hsoc.outlink.wear.data
 
 import io.github.hsoc.outlink.wear.Protocol
+import io.github.hsoc.outlink.wear.data.WatchConversation.Kind
+import io.github.hsoc.outlink.wear.data.WatchConversation.Transport
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

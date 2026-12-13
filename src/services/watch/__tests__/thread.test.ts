@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { buildThread, type ThreadSources } from '../thread';
 import type { BitchatMessage } from '@/services/bitchat/bitchat-session';
+import { WATCH_MAX_THREAD_BYTES } from '../limits';
 import { WATCH_ATTACHMENT_PLACEHOLDER, WATCH_CASHU_PLACEHOLDER } from '../redact';
 
 const peer = 'a'.repeat(16);
@@ -27,6 +28,17 @@ describe('watch thread builder', () => {
       mesh: { messages: [], threadPeer: peer, threadMessages: [message({ id: 'cashu', recipient: peer, content: 'cashuAabc' }), message({ id: 'file', recipient: peer, content: '[attachment] x.jpg' })] },
     }), now);
     expect(thread.messages.map(item => item.text)).toEqual([WATCH_CASHU_PLACEHOLDER, WATCH_ATTACHMENT_PLACEHOLDER]);
+  });
+
+  it('keeps a multilingual page inside the UTF-8 byte budget', () => {
+    const now = 10 * 60 * 60 * 1000;
+    const messages = Array.from({ length: 50 }, (_, index) => message({
+      id: `m${index}`, recipient: peer, timestamp: now - index, content: '漢字かな交じり文'.repeat(500),
+    }));
+    const thread = buildThread({ kind: 'dm', transport: 'mesh', peer }, sources({ mesh: { messages: [], threadPeer: peer, threadMessages: messages } }), now);
+    expect(thread.messages.length).toBeGreaterThan(0);
+    expect(thread.messages.length).toBeLessThan(50);
+    expect(Buffer.byteLength(JSON.stringify(thread.messages), 'utf8')).toBeLessThanOrEqual(WATCH_MAX_THREAD_BYTES);
   });
 
   it('keeps only the newest fifty messages and drops expired ones', () => {

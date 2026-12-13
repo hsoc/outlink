@@ -1,6 +1,7 @@
 /** @jest-environment node */
 import { createCommandRouter, type CommandDeps } from '../commands';
-import { WATCH_SCHEMA, type WatchConversation, type WatchThread } from '../types';
+import { WATCH_MAX_SNAPSHOT_BYTES, WATCH_MAX_THREAD_BYTES } from '../limits';
+import { WATCH_SCHEMA, type WatchConversation, type WatchSnapshotEntry, type WatchThread } from '../types';
 
 const bridgeId = 'bridge-1';
 const dm: WatchConversation = { kind: 'dm', transport: 'mesh', peer: 'a'.repeat(16) };
@@ -81,5 +82,48 @@ describe('watch command router', () => {
     expect(JSON.parse(await router.handle('node', command({ id: 'blocked', type: 'refresh', conversation: undefined })))).toMatchObject({ reason: 'rate-limited' });
     now += 60_000;
     expect(JSON.parse(await router.handle('node', command({ id: 'later', type: 'refresh', conversation: undefined })))).toMatchObject({ ok: true });
+  });
+
+  it('rejects sends to public channels even when the route is ready', async () => {
+    const send = jest.fn(async () => {});
+    const router = createCommandRouter(deps({ send }));
+    for (const conversation of [
+      { kind: 'public', transport: 'mesh' },
+      { kind: 'public', transport: 'geo', area: 'u4p' },
+    ]) {
+      const response = JSON.parse(await router.handle('node', command({ id: `public-${conversation.transport}`, conversation })));
+      expect(response).toMatchObject({ ok: false, reason: 'unsupported' });
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('fits multilingual thread responses inside the UTF-8 budget', async () => {
+    const messages = Array.from({ length: 50 }, (_, index) => ({
+      id: `m${index}`, sender: '送信者', text: '漢字かな交じり文'.repeat(400), timestamp: index, outgoing: false,
+    }));
+    const large: WatchThread = { conversation: dm, messages, generatedAt: 1 };
+    const router = createCommandRouter(deps({ thread: () => large }));
+    const raw = await router.handle('node', command({ id: 'thread', type: 'thread.get', text: undefined }));
+    const response = JSON.parse(raw);
+    expect(response.ok).toBe(true);
+    expect(response.thread.messages.length).toBeGreaterThan(0);
+    expect(response.thread.messages.length).toBeLessThan(messages.length);
+    expect(Buffer.byteLength(raw, 'utf8')).toBeLessThanOrEqual(WATCH_MAX_THREAD_BYTES);
+  });
+
+  it('fits snapshot responses inside the snapshot budget', async () => {
+    const conversations: WatchSnapshotEntry[] = Array.from({ length: 64 }, (_, index) => ({
+      id: `mesh:dm:${String(index).padStart(16, '0')}`,
+      conversation: { kind: 'dm', transport: 'mesh', peer: String(index).padStart(16, '0') } as WatchConversation,
+      label: '表示名'.repeat(80), unread: 0, activity: index, expiresAt: 10_000, replyable: true, state: 'ready',
+    }));
+    const router = createCommandRouter(deps({
+      snapshot: () => ({ schema: WATCH_SCHEMA, bridgeId, generatedAt: 1, conversations }),
+    }));
+    const raw = await router.handle('node', command({ id: 'refresh', type: 'refresh', conversation: undefined }));
+    const response = JSON.parse(raw);
+    expect(response.ok).toBe(true);
+    expect(response.snapshot.conversations.length).toBeLessThan(conversations.length);
+    expect(Buffer.byteLength(raw, 'utf8')).toBeLessThanOrEqual(WATCH_MAX_SNAPSHOT_BYTES);
   });
 });

@@ -1,5 +1,6 @@
 import english from '@/i18n/en.json';
 import { MESSAGE_LIFETIME_MS } from '@/lib/message-retention';
+import { bytes } from '@/services/bitchat/bitchat-wire';
 import { locationDmNames } from '@/lib/dm-shortcuts';
 import { unreadLocationMessages } from '@/lib/unread-messages';
 import { displayNickname, nicknameBase, nicknameCollisions, nicknameKey } from '@/lib/nicknames';
@@ -7,6 +8,7 @@ import type { BitchatMessage } from '@/services/bitchat/bitchat-session';
 import type { GroupInfo } from '@/services/bitchat/compatibility/group-runtime';
 import type { GeoMessage } from '@/services/geohash/geohash-session';
 import { conversationId, conversationScope, replyable } from './conversation';
+import { WATCH_MAX_SNAPSHOT_BYTES } from './limits';
 import { WATCH_SCHEMA, type WatchConversation, type WatchRouteState, type WatchSnapshot, type WatchSnapshotEntry } from './types';
 
 type Peer = { id: string; name: string; lastSeen: number };
@@ -161,5 +163,9 @@ export function buildSnapshot(input: SnapshotInput): WatchSnapshot {
   }
 
   entries.sort((left, right) => right.activity - left.activity || left.label.localeCompare(right.label));
-  return { schema: WATCH_SCHEMA, bridgeId: input.bridgeId, generatedAt, conversations: entries.slice(0, MAX_CONVERSATIONS) };
+  const snapshot: WatchSnapshot = { schema: WATCH_SCHEMA, bridgeId: input.bridgeId, generatedAt, conversations: entries.slice(0, MAX_CONVERSATIONS) };
+  // Labels and identifiers can contain multibyte text. Drop the least recent
+  // entries until the serialized snapshot fits the wire budget.
+  while (snapshot.conversations.length && bytes(JSON.stringify(snapshot)).length > WATCH_MAX_SNAPSHOT_BYTES) snapshot.conversations.pop();
+  return snapshot;
 }

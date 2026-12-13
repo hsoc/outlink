@@ -2,7 +2,7 @@ import { bytes } from '@/services/bitchat/bitchat-wire';
 import { parseConversation } from './conversation';
 import {
   WATCH_DEDUPE_MS, WATCH_MAX_COMMANDS_IN_FLIGHT, WATCH_MAX_COMMANDS_PER_MINUTE, WATCH_MAX_COMMAND_BYTES,
-  WATCH_MAX_REPLY_BYTES,
+  WATCH_MAX_REPLY_BYTES, WATCH_MAX_SNAPSHOT_BYTES, WATCH_MAX_THREAD_BYTES,
 } from './limits';
 import {
   WATCH_SCHEMA, type WatchCommand, type WatchCommandResponse, type WatchCommandType, type WatchConversation,
@@ -76,6 +76,28 @@ export function createCommandRouter(deps: CommandDeps) {
   const rejected = (commandId: string, reason: WatchRejectReason): WatchCommandResponse =>
     ({ schema: WATCH_SCHEMA, bridgeId: deps.bridgeId(), id: commandId, ok: false, reason });
 
+  /** Fit a thread into its wire budget, dropping the oldest messages first. */
+  const threadBody = (commandId: string, value: WatchThread): string => {
+    let messages = value.messages;
+    for (;;) {
+      const body = response(commandId, true, { thread: { ...value, messages } });
+      if (bytes(JSON.stringify(body)).length <= WATCH_MAX_THREAD_BYTES) return JSON.stringify(body);
+      if (!messages.length) return JSON.stringify(rejected(commandId, 'too-long'));
+      messages = messages.slice(1);
+    }
+  };
+
+  /** Fit a snapshot response into its wire budget, dropping the least recent entries. */
+  const snapshotBody = (commandId: string, value: WatchSnapshot): string => {
+    let conversations = value.conversations;
+    for (;;) {
+      const body = response(commandId, true, { snapshot: { ...value, conversations } });
+      if (bytes(JSON.stringify(body)).length <= WATCH_MAX_SNAPSHOT_BYTES) return JSON.stringify(body);
+      if (!conversations.length) return JSON.stringify(rejected(commandId, 'too-long'));
+      conversations = conversations.slice(0, -1);
+    }
+  };
+
   const allowed = (nodeId: string): boolean => {
     const at = now(), state = rate.get(nodeId);
     if (!state || at - state.window >= 60_000) { rate.set(nodeId, { window: at, count: 1 }); return true; }
@@ -93,8 +115,12 @@ export function createCommandRouter(deps: CommandDeps) {
     const conversation = command.conversation;
     const needsConversation = command.type === 'send' || command.type === 'thread.get' || command.type === 'focus' || command.type === 'blur';
     if (needsConversation && !conversation) return JSON.stringify(rejected(command.id, 'invalid'));
+    // Public channels are mirrored read-only: reject at the phone router, not
+    // only in the watch UI, so a hand-built command cannot reach the transport.
+    if (command.type === 'send' && conversation!.kind === 'public')
+      return JSON.stringify(rejected(command.id, 'unsupported'));
 
-    if (command.type === 'refresh' || command.type === 'resync') return JSON.stringify(response(command.id, true, { snapshot: deps.snapshot() }));
+    if (command.type === 'refresh' || command.type === 'resync') return snapshotBody(command.id, deps.snapshot());
     if (command.type === 'focus' || command.type === 'blur') {
       const state = deps.resolve(conversation!);
       if (state === 'missing' || state === 'blocked') return JSON.stringify(rejected(command.id, state === 'blocked' ? 'blocked' : 'not-found'));
@@ -109,7 +135,7 @@ export function createCommandRouter(deps: CommandDeps) {
     if (command.type === 'thread.get') {
       const thread = deps.thread(conversation!);
       if (!thread) return JSON.stringify(rejected(command.id, 'not-found'));
-      return JSON.stringify(response(command.id, true, { thread }));
+      return threadBody(command.id, thread);
     }
 
     const text = sanitizeReply(command.text ?? '');

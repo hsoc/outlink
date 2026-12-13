@@ -1,4 +1,5 @@
 import { messageIsFresh } from '@/lib/message-retention';
+import { bytes } from '@/services/bitchat/bitchat-wire';
 import type { BitchatMessage } from '@/services/bitchat/bitchat-session';
 import type { GroupMessage } from '@/services/bitchat/compatibility/group-runtime';
 import type { GeoMessage } from '@/services/geohash/geohash-session';
@@ -52,7 +53,9 @@ function aliasesFor(threads: Thread[], peer: string): Set<string> {
 }
 
 function sizeOf(message: WatchThreadMessage): number {
-  return JSON.stringify(message).length + 1;
+  // Count UTF-8 bytes, not UTF-16 code units: multilingual previews must stay
+  // inside the wire budget.
+  return bytes(JSON.stringify(message)).length + 1;
 }
 
 function bounded(messages: WatchThreadMessage[], now: number): WatchThreadMessage[] {

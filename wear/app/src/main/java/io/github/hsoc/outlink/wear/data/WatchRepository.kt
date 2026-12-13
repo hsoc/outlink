@@ -73,8 +73,9 @@ class WatchRepository(
   val openRequest: StateFlow<WatchConversation?> = _openRequest.asStateFlow()
 
   @Volatile private var started = false
-  @Volatile private var acceptedBridgeId: String? = null
-  @Volatile private var retiredBridgeId: String? = null
+  /** Bridge acceptance is volatile for read paths; mutations hold [bridgeMutex]. */
+  private val bridges = BridgeLedger(MAX_RETIRED_BRIDGES)
+  private val acceptedBridgeId: String? get() = bridges.accepted
   @Volatile private var lastPayloadAt = 0L
   @Volatile private var lastPayloadPersist = 0L
   @Volatile private var focusedId: String? = null
@@ -101,10 +102,21 @@ class WatchRepository(
     }
     scope.launch {
       val stored = runCatching { store.settings.first() }.getOrElse { WatchSettings() }
-      acceptedBridgeId = stored.acceptedBridgeId
-      retiredBridgeId = stored.retiredBridgeId
+      bridges.restore(stored.acceptedBridgeId, stored.retiredBridgeIds)
       lastPayloadAt = stored.lastPayloadAt
-      if (lastPayloadAt > 0 && System.currentTimeMillis() - lastPayloadAt > Protocol.PURGE_AFTER_SILENCE_MS) {
+      val now = System.currentTimeMillis()
+      // Failed-reply drafts are content: they never outlive the bridge, the
+      // six-hour message lifetime or the 24-hour hard purge, including across
+      // a process restart.
+      if (stored.drafts.isNotEmpty() && (
+          stored.acceptedBridgeId == null || stored.lastPayloadAt == 0L ||
+            stored.draftsAt <= 0L ||
+            now - stored.draftsAt > Protocol.MESSAGE_LIFETIME_MS ||
+            now - stored.lastPayloadAt > Protocol.PURGE_AFTER_SILENCE_MS
+        )) {
+        runCatching { store.clearDrafts() }
+      }
+      if (lastPayloadAt > 0 && now - lastPayloadAt > Protocol.PURGE_AFTER_SILENCE_MS) {
         purgeContent(clearDrafts = true)
         lastPayloadAt = 0
         runCatching { store.setLastPayloadAt(0) }
@@ -138,7 +150,9 @@ class WatchRepository(
         when (event.type) {
           DataEvent.TYPE_DELETED -> scope.launch {
             awaitReady()
-            purgeContent(clearDrafts = true)
+            // Deleting the DataItem is the phone's durable clear. Retire the
+            // accepted id as well so a delayed snapshot cannot resurrect it.
+            retireAccepted()
             _loaded.value = true
           }
           DataEvent.TYPE_CHANGED -> {
@@ -165,7 +179,9 @@ class WatchRepository(
   fun forgetPhoneData() {
     scope.launch {
       awaitReady()
-      purgeContent(clearDrafts = true)
+      // Keep the accepted bridge so a later refresh can repopulate; only the
+      // mirrored content and drafts are discarded.
+      bridgeMutex.withLock { purgeContent(clearDrafts = true) }
     }
   }
 
@@ -282,8 +298,8 @@ class WatchRepository(
     acceptSnapshot(snapshot)
   }
 
-  private suspend fun acceptSnapshot(snapshot: WatchSnapshot) {
-    if (!acceptEnvelope(snapshot.bridgeId)) return
+  private suspend fun acceptSnapshot(snapshot: WatchSnapshot) = bridgeMutex.withLock {
+    if (!acceptEnvelopeLocked(snapshot.bridgeId)) return@withLock
     val now = System.currentTimeMillis()
     _entries.value = snapshot.conversations
       .filter { it.expiresAt > now }
@@ -316,17 +332,18 @@ class WatchRepository(
     scope.launch { loadThread(conversation) }
   }
 
-  private suspend fun handleEventBytes(raw: String) {
-    if (Protocol.utf8Length(raw) > Protocol.MAX_COMMAND_BYTES) return
-    val json = runCatching { JSONObject(raw) }.getOrNull() ?: return
-    if (json.int("schema") != Protocol.SCHEMA) return
-    val bridgeId = json.string("bridgeId")?.takeIf { it.isNotBlank() } ?: return
-    if (!acceptEnvelope(bridgeId)) return
-    val event = WatchEvent.parse(json, System.currentTimeMillis()) ?: return
+  private suspend fun handleEventBytes(raw: String) = bridgeMutex.withLock {
+    if (Protocol.utf8Length(raw) > Protocol.MAX_COMMAND_BYTES) return@withLock
+    val json = runCatching { JSONObject(raw) }.getOrNull() ?: return@withLock
+    if (json.int("schema") != Protocol.SCHEMA) return@withLock
+    val bridgeId = json.string("bridgeId")?.takeIf { it.isNotBlank() } ?: return@withLock
+    if (!acceptEnvelopeLocked(bridgeId)) return@withLock
+    val event = WatchEvent.parse(json, System.currentTimeMillis()) ?: return@withLock
     handleEvent(event)
   }
 
   private suspend fun handleWipeBytes(raw: String) {
+    if (Protocol.utf8Length(raw) > Protocol.MAX_COMMAND_BYTES) return
     val json = runCatching { JSONObject(raw) }.getOrNull() ?: return
     if (json.int("schema") != Protocol.SCHEMA) return
     val bridgeId = json.string("bridgeId")?.takeIf { it.isNotBlank() } ?: return
@@ -405,14 +422,20 @@ class WatchRepository(
     // v1 phone services do not push live message events, so re-fetch when the
     // user opens a thread. The short window only debounces repeated taps.
     if (cached != null && now - cached.receivedAt < THREAD_OPEN_CACHE_MS) return
-    if (acceptedBridgeId == null) return
+    val stamp = bridges.stamp()
+    val bridge = acceptedBridgeId ?: return
 
     _loadingThreads.value = _loadingThreads.value + conversation.id
     try {
       val response = request("thread.get", conversation)
       when {
         response.ok && response.thread != null -> {
-          _threads.value = _threads.value + (conversation.id to response.thread)
+          // A wipe, disable or bridge rotation while the RPC was in flight
+          // must win over the late page.
+          bridgeMutex.withLock {
+            if (bridges.accepts(stamp, bridge))
+              _threads.value = _threads.value + (conversation.id to response.thread)
+          }
         }
         response.reason == "phone-app-inactive" || response.reason == "timeout" -> _reachable.value = false
       }
@@ -507,34 +530,55 @@ class WatchRepository(
   }
 
   private suspend fun acceptEnvelope(bridgeId: String): Boolean = bridgeMutex.withLock {
-    when {
-      bridgeId.isBlank() -> false
-      bridgeId == retiredBridgeId -> false
-      acceptedBridgeId == bridgeId -> true
-      else -> {
-        if (acceptedBridgeId != null || _entries.value.isNotEmpty() || _threads.value.isNotEmpty()) {
+    acceptEnvelopeLocked(bridgeId)
+  }
+
+  /** Caller must hold [bridgeMutex]. */
+  private suspend fun acceptEnvelopeLocked(bridgeId: String): Boolean {
+    val previous = bridges.accepted
+    return when (bridges.offer(bridgeId)) {
+      BridgeLedger.Decision.IGNORED -> false
+      BridgeLedger.Decision.UNCHANGED -> true
+      BridgeLedger.Decision.ACCEPTED -> {
+        // Rotating away from a live bridge retires the old id so a delayed
+        // snapshot or event from it cannot be mistaken for a new session.
+        if (previous != null || _entries.value.isNotEmpty() || _threads.value.isNotEmpty()) {
           purgeContent(clearDrafts = true)
         }
-        acceptedBridgeId = bridgeId
         runCatching { store.setAcceptedBridgeId(bridgeId) }
+        if (previous != null) runCatching { store.setRetiredBridgeIds(bridges.retiredIds()) }
         true
       }
     }
   }
 
-  private suspend fun retireBridge(bridgeId: String) {
-    retiredBridgeId = bridgeId
-    runCatching { store.setRetiredBridgeId(bridgeId) }
-    if (acceptedBridgeId == bridgeId) {
-      purgeContent(clearDrafts = true)
-      acceptedBridgeId = null
-      runCatching { store.setAcceptedBridgeId(null) }
-      lastPayloadAt = 0
-      runCatching { store.setLastPayloadAt(0) }
-    }
+  private suspend fun retireBridge(bridgeId: String) = bridgeMutex.withLock {
+    val cleared = bridges.retire(bridgeId)
+    runCatching { store.setRetiredBridgeIds(bridges.retiredIds()) }
+    if (cleared) clearAcceptedLocked()
   }
 
+  /** A deleted snapshot DataItem is the phone's durable clear; retire the id too. */
+  private suspend fun retireAccepted() = bridgeMutex.withLock {
+    bridges.retireAccepted()
+    runCatching { store.setRetiredBridgeIds(bridges.retiredIds()) }
+    clearAcceptedLocked()
+  }
+
+  /** Caller must hold [bridgeMutex]. */
+  private suspend fun clearAcceptedLocked() {
+    purgeContent(clearDrafts = true)
+    bridges.clearAccepted()
+    runCatching { store.setAcceptedBridgeId(null) }
+    lastPayloadAt = 0
+    runCatching { store.setLastPayloadAt(0) }
+  }
+
+  /** Caller must hold [bridgeMutex] or accept a best-effort clear from a command path. */
   private suspend fun purgeContent(clearDrafts: Boolean) {
+    // Invalidate any RPC or focus fetch already in flight so it cannot restore
+    // content after a wipe, disable or bridge rotation.
+    bridges.invalidate()
     _entries.value = emptyList()
     _threads.value = emptyMap()
     _loadingThreads.value = emptySet()
@@ -547,25 +591,41 @@ class WatchRepository(
 
   private fun scheduleExpiry() {
     expiryJob?.cancel()
-    val next = _entries.value.minOfOrNull { it.expiresAt } ?: return
-    val delayMs = next - System.currentTimeMillis()
     expiryJob = scope.launch {
+      val now = System.currentTimeMillis()
+      val deadlines = _entries.value.map { it.expiresAt } +
+        listOfNotNull(lastDraftAt()?.plus(Protocol.MESSAGE_LIFETIME_MS))
+      val next = deadlines.minOrNull() ?: return@launch
+      val delayMs = next - now
       if (delayMs > 0) delay(delayMs)
       pruneExpired()
     }
   }
 
-  private suspend fun pruneExpired() {
+  private suspend fun pruneExpired() = bridgeMutex.withLock {
     val now = System.currentTimeMillis()
     _entries.value = _entries.value.filter { it.expiresAt > now }
     _threads.value = _threads.value.filterValues { now - it.receivedAt < Protocol.MESSAGE_LIFETIME_MS }
+    // Drafts share the message lifetime, so a failed reply cannot outlive the
+    // conversation content it answers.
+    if (lastDraftAt()?.let { now - it > Protocol.MESSAGE_LIFETIME_MS } == true) {
+      runCatching { store.clearDrafts() }
+    }
     if (lastPayloadAt > 0 && now - lastPayloadAt > Protocol.PURGE_AFTER_SILENCE_MS) {
-      purgeContent(clearDrafts = true)
+      // Persist the reset before purging: purgeContent cancels this timer job,
+      // which would cancel a later suspending write.
       lastPayloadAt = 0
       runCatching { store.setLastPayloadAt(0) }
+      purgeContent(clearDrafts = true)
     } else {
       scheduleExpiry()
     }
+  }
+
+  /** When the persisted drafts were last written, or null when there are none. */
+  private suspend fun lastDraftAt(): Long? {
+    val stored = runCatching { store.settings.first() }.getOrNull() ?: return null
+    return if (stored.drafts.isEmpty() || stored.draftsAt <= 0L) null else stored.draftsAt
   }
 
   private fun markPayload() {
@@ -624,6 +684,9 @@ private suspend fun <T> Task<T>.awaitResult(): T = suspendCancellableCoroutine {
 
 /** Treat an immediate re-open as the same gesture; every other open re-fetches. */
 private const val THREAD_OPEN_CACHE_MS = 10_000L
+
+/** Remember enough rotated ids to reject late traffic without unbounded storage. */
+private const val MAX_RETIRED_BRIDGES = 16
 
 /** Minimum gap between snapshot-driven re-fetches of the focused thread. */
 private const val FOCUSED_REFRESH_MS = 15_000L

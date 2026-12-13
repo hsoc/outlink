@@ -43,3 +43,9 @@ it('rejects Cashu bearer tokens before any transport call', async () => {
   expect(bitchatService.send).not.toHaveBeenCalled();
   expect(geohashService.sendPrivate).not.toHaveBeenCalled();
 });
+
+it('passes the current nearby-only preference on every nearby send', async () => {
+  (workspaceStore.getState as jest.Mock).mockReturnValueOnce({ nearbyOnly: false });
+  await sendToConversation({ kind: 'public', transport: 'mesh' }, 'room');
+  expect(bitchatService.send).toHaveBeenLastCalledWith('room', undefined, false);
+});

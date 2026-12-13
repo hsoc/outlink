@@ -1,7 +1,9 @@
 package io.github.hsoc.outlink.wear.ui
 
+import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
+import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +26,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.app.RemoteInput
 import androidx.wear.compose.foundation.ScrollInfoProvider
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
@@ -45,7 +46,6 @@ import io.github.hsoc.outlink.wear.data.WatchConversation
 import io.github.hsoc.outlink.wear.data.WatchReason
 import io.github.hsoc.outlink.wear.data.WatchRepository
 import io.github.hsoc.outlink.wear.notifications.WatchNotifications
-import java.text.DateFormat
 import java.util.Date
 import kotlinx.coroutines.launch
 

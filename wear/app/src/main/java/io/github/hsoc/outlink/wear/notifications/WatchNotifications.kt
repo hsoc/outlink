@@ -1,6 +1,7 @@
 package io.github.hsoc.outlink.wear.notifications
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -33,6 +34,8 @@ class WatchNotifications(private val context: Context) {
     ).apply {
       description = context.getString(R.string.channel_alerts_description)
       setShowBadge(true)
+      // A locked watch must not reveal private previews on the lock screen.
+      lockscreenVisibility = Notification.VISIBILITY_PRIVATE
     }
     context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(channel)
   }
@@ -83,6 +86,7 @@ class WatchNotifications(private val context: Context) {
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .setAutoCancel(true)
       .setLocalOnly(true)
+      .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
       .setGroup(GROUP)
       .setGroupSummary(false)
       .setContentIntent(openIntent(conversation, notificationId(conversation)))

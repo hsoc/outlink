@@ -14,18 +14,24 @@ import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
 import org.json.JSONObject
 
 private val Context.watchDataStore: DataStore<Preferences> by preferencesDataStore(name = "outlink_watch")
+
+/** Upper bound on remembered retired bridge ids; rotations are rare. */
+private const val MAX_RETIRED_BRIDGES = 16
 
 /** Local-only watch settings. No identities, tokens or phone content live here. */
 data class WatchSettings(
   val alertsEnabled: Boolean = true,
   val largeText: Boolean = false,
   val acceptedBridgeId: String? = null,
-  val retiredBridgeId: String? = null,
+  val retiredBridgeIds: Set<String> = emptySet(),
   val lastPayloadAt: Long = 0L,
   val drafts: Map<String, String> = emptyMap(),
+  /** When the stored drafts were last written, so they can expire like content. */
+  val draftsAt: Long = 0L,
 )
 
 class WatchStore(context: Context) {
@@ -34,13 +40,17 @@ class WatchStore(context: Context) {
   val settings: Flow<WatchSettings> = dataStore.data
     .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
     .map { preferences ->
+      val retired = decodeIds(preferences[Keys.RETIRED_BRIDGES]).toMutableSet()
+      // Migrate the single-id format written by earlier development builds.
+      preferences[Keys.RETIRED_BRIDGE]?.takeIf { it.isNotBlank() }?.let(retired::add)
       WatchSettings(
         alertsEnabled = preferences[Keys.ALERTS] ?: true,
         largeText = preferences[Keys.LARGE_TEXT] ?: false,
         acceptedBridgeId = preferences[Keys.ACCEPTED_BRIDGE]?.takeIf { it.isNotBlank() },
-        retiredBridgeId = preferences[Keys.RETIRED_BRIDGE]?.takeIf { it.isNotBlank() },
+        retiredBridgeIds = retired,
         lastPayloadAt = preferences[Keys.LAST_PAYLOAD] ?: 0L,
         drafts = decodeDrafts(preferences[Keys.DRAFTS]),
+        draftsAt = preferences[Keys.DRAFTS_AT] ?: 0L,
       )
     }
 
@@ -58,9 +68,11 @@ class WatchStore(context: Context) {
     }
   }
 
-  suspend fun setRetiredBridgeId(value: String?) {
+  suspend fun setRetiredBridgeIds(values: Set<String>) {
     dataStore.edit { preferences ->
-      if (value == null) preferences.remove(Keys.RETIRED_BRIDGE) else preferences[Keys.RETIRED_BRIDGE] = value
+      preferences.remove(Keys.RETIRED_BRIDGE)
+      if (values.isEmpty()) preferences.remove(Keys.RETIRED_BRIDGES)
+      else preferences[Keys.RETIRED_BRIDGES] = encodeIds(values)
     }
   }
 
@@ -73,14 +85,41 @@ class WatchStore(context: Context) {
       val drafts = decodeDrafts(preferences[Keys.DRAFTS]).toMutableMap()
       val clean = Protocol.truncate(Protocol.sanitizeReply(text), Protocol.MAX_REPLY_BYTES)
       if (clean.isBlank()) drafts.remove(conversationId) else drafts[conversationId] = clean
-      if (drafts.isEmpty()) preferences.remove(Keys.DRAFTS) else preferences[Keys.DRAFTS] = encodeDrafts(drafts)
+      if (drafts.isEmpty()) {
+        preferences.remove(Keys.DRAFTS)
+        preferences.remove(Keys.DRAFTS_AT)
+      } else {
+        preferences[Keys.DRAFTS] = encodeDrafts(drafts)
+        preferences[Keys.DRAFTS_AT] = System.currentTimeMillis()
+      }
     }
   }
 
   suspend fun clearDraft(conversationId: String) = setDraft(conversationId, "")
 
   suspend fun clearDrafts() {
-    dataStore.edit { it.remove(Keys.DRAFTS) }
+    dataStore.edit {
+      it.remove(Keys.DRAFTS)
+      it.remove(Keys.DRAFTS_AT)
+    }
+  }
+
+  private fun decodeIds(raw: String?): Set<String> {
+    if (raw.isNullOrBlank()) return emptySet()
+    val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptySet()
+    val output = LinkedHashSet<String>()
+    for (index in 0 until array.length()) {
+      if (output.size >= MAX_RETIRED_BRIDGES) break
+      val value = array.optString(index).takeIf { it.isNotBlank() && it.length <= 128 } ?: continue
+      output.add(value)
+    }
+    return output
+  }
+
+  private fun encodeIds(values: Set<String>): String {
+    val array = JSONArray()
+    for (value in values.toList().takeLast(MAX_RETIRED_BRIDGES)) array.put(value)
+    return array.toString()
   }
 
   private fun decodeDrafts(raw: String?): Map<String, String> {
@@ -107,7 +146,9 @@ class WatchStore(context: Context) {
     val LARGE_TEXT = booleanPreferencesKey("large_text")
     val ACCEPTED_BRIDGE = stringPreferencesKey("accepted_bridge_id")
     val RETIRED_BRIDGE = stringPreferencesKey("retired_bridge_id")
+    val RETIRED_BRIDGES = stringPreferencesKey("retired_bridge_ids")
     val LAST_PAYLOAD = longPreferencesKey("last_payload_at")
     val DRAFTS = stringPreferencesKey("drafts_json")
+    val DRAFTS_AT = longPreferencesKey("drafts_at")
   }
 }

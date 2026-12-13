@@ -31,7 +31,7 @@ const bytesToHex = (value: Uint8Array): string => Array.from(value, byte => byte
  * metadata-only snapshot and forwards validated commands to the same send path
  * the composer uses. It never opens a transport or owns identity material.
  */
-class WatchBridge {
+export class WatchBridge {
   private bridgeId = '';
   private running = false;
   private timer?: ReturnType<typeof setTimeout>;
@@ -40,6 +40,8 @@ class WatchBridge {
   private detachCommands?: () => void;
   private focused = new Set<string>();
   private router?: ReturnType<typeof createCommandRouter>;
+  /** Serializes durable writes so a wipe cannot be overtaken by a publish. */
+  private writes: Promise<unknown> = Promise.resolve();
 
   async enabled(): Promise<boolean> {
     return await platform.preferences.getItem(WATCH_PREFERENCE) === 'true';
@@ -59,7 +61,13 @@ class WatchBridge {
     // Answer watch commands even when mirroring is off, so the watch gets a
     // truthful `disabled` instead of waiting for the native timeout.
     this.attachCommands();
-    if (this.running || !platform.watch.supported() || !await this.enabled()) return;
+    if (this.running) return;
+    if (!platform.watch.supported() || !await this.enabled()) {
+      // A crash between persisting `disabled` and retiring the id leaves both a
+      // stored key and a live DataItem behind; clear them on the next launch.
+      if (await platform.secureStorage.getItem(WATCH_BRIDGE_KEY).catch(() => null)) await this.stop();
+      return;
+    }
     const epoch = sessionIntent();
     let id = await platform.secureStorage.getItem(WATCH_BRIDGE_KEY);
     if (!id) { id = createId(); await platform.secureStorage.setItem(WATCH_BRIDGE_KEY, id); }
@@ -101,7 +109,9 @@ class WatchBridge {
   async stop(options: { reason?: WatchWipe['reason'] } = {}): Promise<void> {
     const wasRunning = this.running;
     this.teardown();
-    if (!wasRunning) return;
+    // A crash between writing the preference and retiring the id can leave a
+    // stored id with no live bridge; still clear the durable DataItem.
+    if (!wasRunning && !await platform.secureStorage.getItem(WATCH_BRIDGE_KEY).catch(() => null)) return;
     await this.retire(options.reason ?? 'disabled');
   }
 
@@ -111,14 +121,22 @@ class WatchBridge {
     await this.retire('identity-wipe').catch(() => {});
   }
 
+  private enqueue<T>(operation: () => Promise<T>): Promise<T> {
+    const result = this.writes.then(operation, operation);
+    this.writes = result.then(() => undefined, () => undefined);
+    return result;
+  }
+
   /** Delete every DataItem and retire the id so an offline watch clears on reconnect. */
   private async retire(reason: WatchWipe['reason']): Promise<void> {
     const id = this.bridgeId || await platform.secureStorage.getItem(WATCH_BRIDGE_KEY).catch(() => null) || '';
     this.bridgeId = id;
     if (platform.watch.supported()) {
       try {
-        await platform.watch.clear();
-        if (id) await platform.watch.wipe(JSON.stringify({ schema: WATCH_SCHEMA, bridgeId: id, nonce: createId(), reason } satisfies WatchWipe));
+        await this.enqueue(async () => {
+          await platform.watch.clear();
+          if (id) await platform.watch.wipe(JSON.stringify({ schema: WATCH_SCHEMA, bridgeId: id, nonce: createId(), reason } satisfies WatchWipe));
+        });
       } catch { /* Best effort: the DataItem deletion is the durable clear. */ }
     }
     await platform.secureStorage.deleteItem(WATCH_BRIDGE_KEY).catch(() => {});
@@ -171,7 +189,11 @@ class WatchBridge {
     const signature = JSON.stringify({ ...snapshot, generatedAt: 0 });
     if (signature === this.signature) return;
     this.signature = signature;
-    try { await platform.watch.publish(JSON.stringify(snapshot)); } catch { this.signature = ''; }
+    if (!this.running) return;
+    // Queue behind any earlier publish; a later retire queues its clear after
+    // this write, so old bridge data cannot land after the wipe.
+    try { await this.enqueue(() => platform.watch.publish(JSON.stringify(snapshot))); }
+    catch { if (this.running) this.signature = ''; }
   }
 
   private async publishEvent(event: WatchEvent): Promise<void> {

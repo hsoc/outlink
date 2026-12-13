@@ -58,6 +58,16 @@ describe('watch snapshot', () => {
     expect(snapshot.conversations.some(entry => entry.id === `mesh:dm:${other}`)).toBe(false);
   });
 
+  it('bounds the serialized snapshot by UTF-8 bytes for multilingual labels', () => {
+    const peers = Array.from({ length: 64 }, (_, index) => ({
+      id: index.toString(16).padStart(16, '0'),
+      name: '表示名'.repeat(21),
+      lastSeen: 5_000,
+    }));
+    const snapshot = buildSnapshot(input({ mesh: { active: true, peers, messages: [], threadMessages: [] } }));
+    expect(Buffer.byteLength(JSON.stringify(snapshot), 'utf8')).toBeLessThanOrEqual(32 * 1024);
+  });
+
   it('caps at 64 conversations and drops expired activity', () => {
     const messages = Array.from({ length: 70 }, (_, index) => message({ id: `m${index}`, peer: `p${index}`, recipient: `p${index}`, timestamp: 1_000 + index }));
     const snapshot = buildSnapshot(input({ mesh: { active: true, peers: [], messages, threadMessages: [] } }));
