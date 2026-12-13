@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { appVersion, assertWearVersion, wearVersionCode } from './wear-version.mjs';
@@ -173,6 +174,43 @@ test('the watch Gradle project is tracked separately and aligned with the React 
   assert.ok(!/kotlinx\.serialization/.test(await read('wear/app/build.gradle.kts')));
 });
 
+test('the committed wrapper jar matches the official Gradle distribution', async () => {
+  // Published checksums for Gradle 9.3.1:
+  // https://services.gradle.org/distributions/gradle-9.3.1-bin.zip.sha256
+  // https://raw.githubusercontent.com/gradle/gradle/v9.3.1/gradle/wrapper/gradle-wrapper.jar
+  const wrapper = await readFile('wear/gradle/wrapper/gradle-wrapper.jar');
+  assert.equal(
+    createHash('sha256').update(wrapper).digest('hex'),
+    'b3a875ddc1f044746e1b1a55f645584505f4a10438c1afea9f15e92a7c42ec13',
+    'the committed wrapper jar must match the official Gradle 9.3.1 wrapper',
+  );
+  const properties = await read('wear/gradle/wrapper/gradle-wrapper.properties');
+  assert.match(properties, /distributionSha256Sum=b266d5ff6b90eada6dc3b20cb090e3731302e553a27c5d3e4df1f0d76beaff06/);
+});
+
+test('pull requests build both form factors without secrets', async () => {
+  const pr = await read('.github/workflows/pr-build.yml');
+  assert.match(pr, /pull_request:/);
+  assert.doesNotMatch(
+    pr,
+    /\$\{\{[^}]*\bsecrets\./,
+    'PR build expressions must never reference repository secrets',
+  );
+  assert.match(pr, /npm run android:apk/);
+  assert.match(pr, /npm run wear:build/);
+  const script = await read('scripts/wear-android-build.mjs');
+  assert.match(script, /:app:testDebugUnitTest/);
+  assert.match(script, /:app:assembleRelease/);
+});
+
+test('the Wear companion does not gate phone releases', async () => {
+  const build = await read('.github/workflows/build.yml');
+  assert.doesNotMatch(build, /needs: \[android, android-smoke, wear\]/);
+  assert.doesNotMatch(build, /Outlink-wear\.aab/);
+  const wear = await read('.github/workflows/wear.yml');
+  assert.match(wear, /npm run wear:build/);
+});
+
 test('mirrored phone alerts are kept local so the watch never buzzes twice', async () => {
   const adapter = await read('src/platform/expo/mention-notifications.ts');
   assert.match(adapter, /outlinkLocalOnly/);
@@ -181,6 +219,9 @@ test('mirrored phone alerts are kept local so the watch never buzzes twice', asy
   assert.match(patch, /outlinkLocalOnly/);
   const notifications = await read('wear/app/src/main/java/io/github/hsoc/outlink/wear/notifications/WatchNotifications.kt');
   assert.match(notifications, /setLocalOnly\(true\)/);
+  // A locked watch must hide previews on the lock screen.
+  assert.match(notifications, /VISIBILITY_PRIVATE/);
+  assert.match(notifications, /lockscreenVisibility = Notification\.VISIBILITY_PRIVATE/);
 });
 
 test('the watch ships its own third-party notices', async () => {

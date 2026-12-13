@@ -1,0 +1,96 @@
+name: Pull request builds
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: pr-build-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  # Fork pull requests never receive repository secrets. Both jobs build with
+  # generated debug credentials so the release/R8 path is still compiled.
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;27.1.12297006' 'ndk;27.0.12077973' 'cmake;3.22.1'
+      - run: npm ci
+      - run: npm run android:apk
+        env:
+          CI: '1'
+          EXPO_NO_TELEMETRY: '1'
+      - name: Preserve native build diagnostics on failure
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr-android-build-diagnostics
+          path: |
+            release/android-diagnostics/
+            node_modules/react-native-screens/android/.cxx/**/CMakeCache.txt
+            node_modules/react-native-screens/android/.cxx/**/CMakeFiles/CMakeOutput.log
+            node_modules/react-native-screens/android/.cxx/**/CMakeFiles/CMakeError.log
+            node_modules/react-native-screens/android/.cxx/**/logs/**
+            node_modules/react-native-worklets/android/.cxx/**/logs/**
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Preserve R8 mappings and optimization reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr-android-r8-reports
+          path: |
+            android/app/build/outputs/mapping/release/
+            release/android-r8-report.json
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pr-android-apk
+          path: release/Outlink-android.apk
+          if-no-files-found: error
+          retention-days: 7
+  wear:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+          cache-dependency-path: wear/gradle/wrapper/gradle-wrapper.properties
+      - uses: android-actions/setup-android@v4
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+      # Runs the watch JVM tests and compiles the minified release APK with a
+      # generated debug key (no signing secrets involved).
+      - run: npm run wear:build
+        env:
+          CI: '1'
+      - name: Preserve Wear build diagnostics on failure
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr-wear-build-diagnostics
+          path: release/wear-diagnostics/
+          if-no-files-found: ignore
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pr-wear-apk
+          path: release/Outlink-wear.apk
+          if-no-files-found: error
+          retention-days: 7

@@ -16,7 +16,7 @@ mkdirSync('release', { recursive: true });
 const temporary = signing === 'signed' ? mkdtempSync(join(tmpdir(), 'outlink-wear-signing-')) : undefined;
 
 try {
-  const tasks = [':app:testReleaseUnitTest', ':app:assembleRelease', ...(signing === 'signed' ? [':app:bundleRelease'] : [])];
+  const tasks = [':app:testDebugUnitTest', ':app:assembleRelease', ...(signing === 'signed' ? [':app:bundleRelease'] : [])];
   const arguments_ = [`-PwearTesting=${signing === 'testing'}`];
   if (temporary) {
     const keyPath = writeAndroidKeystore(temporary);
